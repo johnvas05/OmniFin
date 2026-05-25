@@ -8,6 +8,7 @@ export const bankAccounts = sqliteTable('bank_accounts', {
   iban:      text('iban').notNull().unique(),
   balance:   real('balance').notNull().default(0),
   currency:  text('currency').notNull().default('EUR'),
+  label:     text('label'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 })
 
@@ -17,6 +18,7 @@ export const BankAccountSchema = z.object({
   iban:     z.string().min(1),
   balance:  z.number(),
   currency: z.string().default('EUR'),
+  label:    z.string().optional(),
 })
 
 export const ConnectBankInput = z.object({
@@ -24,6 +26,7 @@ export const ConnectBankInput = z.object({
   iban:           z.string().min(15).max(34),
   initialBalance: z.number().optional(),
   currency:       z.string().default('EUR'),
+  label:          z.string().optional(),
 })
 
 export type BankAccount = z.infer<typeof BankAccountSchema>

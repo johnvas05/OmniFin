@@ -1,0 +1,341 @@
+# OmniFin — Implementation Handoff
+
+> **For:** The rest of the team implementing UC1–UC8, UC11, UC12  
+> Read this alongside `omnifin_dev_guide.md` (step-by-step build guide) and `technicalReference.md` (architecture deep-dive).
+
+---
+
+## How to run the app
+
+```bash
+cd apps/desktop
+cp .env.example .env       # first time only — add your ANTHROPIC_API_KEY here
+npm install                # first time only
+npm run dev                # starts Electron with Vite HMR
+```
+
+**TypeScript check (run before committing):**
+```bash
+cd apps/desktop
+node_modules/.bin/tsc --noEmit -p tsconfig.node.json   # main process
+node_modules/.bin/tsc --noEmit -p tsconfig.web.json    # renderer
+```
+
+The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS. Delete it to start fresh (useful when debugging).
+
+---
+
+## What's been built
+
+### Phases 0–3 (complete — shared foundation)
+
+| Area | What exists |
+|---|---|
+| App shell | Electron window, sidebar, routing, layout |
+| IPC contract | All channels typed in `src/shared/ipc.ts` |
+| DB + migrations | SQLite via Drizzle ORM, migrations in `drizzle/` |
+| Schemas | All domain tables + Zod schemas in `src/shared/schema/` |
+| UI kit | `Button`, `Card`, `Input`, `Badge`, `Spinner`, `Modal`, `Select` in `src/renderer/src/components/ui/` |
+| Stores | Zustand stores for every domain in `src/renderer/src/stores/` |
+| Dashboard | Static placeholder layout matching the mockup (real data: total balance + accounts list) |
+| All pages | Exist as functional stubs — each renders UI and calls IPC |
+
+### UC9 — Bank Account Connection (complete)
+
+**What's implemented vs the spec:**
+
+| Spec step | Status | Notes |
+|---|---|---|
+| Show list of available banks | ✅ | 6 hardcoded Greek banks in `Accounts.tsx` |
+| Select bank | ✅ | Step 0 of wizard |
+| Enter IBAN + balance + currency | ✅ | Step 1 — validated by Zod (length 15–34) |
+| Review / confirm account mapping | ✅ | Step 2 — shows all entered details |
+| Add label/nickname | ✅ | Step 3 — optional, stored in `bank_accounts.label` |
+| Account saved and shown | ✅ | Persists to SQLite, shown in account list |
+| Alt Flow 1: request a bank | ✅ | Modal with name + URL → submits to support service |
+| Alt Flow 2: connect error | ✅ | Inline error with "Try again" |
+
+**Gaps (for real production):**
+- Bank list uses a mock api built for testing — a real implementation would call a PSD2 open-banking directory
+- IBAN validation is length-only — a real implementation would verify the checksum
+- "Request a bank" goes to the mock support service — wire it to a real support backend when ready
+
+**Key files:**
+- `src/renderer/src/pages/Accounts.tsx` — 4-step wizard UI
+- `src/renderer/src/components/domain/AccountCard.tsx` — account display (shows label as primary title if set)
+- `src/main/services/bankingDb.ts` — `DatabaseBankingService.connect()` saves to SQLite
+- `src/shared/schema/bank.ts` — `bankAccounts` table, `ConnectBankInput` Zod schema
+
+---
+
+### UC10 — Transaction Categorization (complete)
+
+**What's implemented vs the spec:**
+
+| Spec step | Status | Notes |
+|---|---|---|
+| Transaction enters system | ✅ | Generated deterministically per accountId (mock); real bank = swap `DatabaseBankingService` |
+| Look up merchant in DB | ✅ | `merchant_mappings` table seeded with 9 categories |
+| Auto-match to category | ✅ | `withAutoCategory()` in `bankingDb.ts` — matches first word of merchant name |
+| Show auto-match for confirmation | ✅ | "✓ Confirm" chip, yellow warning badge |
+| User confirms | ✅ | Calls `category:assign` → persisted to `transactions.category_id` + `status='categorized'` |
+| User rejects → pick from all categories | ✅ | `CategoryPicker` modal |
+| Bulk reassign all from same merchant | ✅ | "Apply to all [merchant]" checkbox — updates all matching DB rows |
+| Alt Flow 1: no match found | ✅ | "Needs Category" badge (status='pending', no categoryId) |
+| Alt Flow 1.1: create new category | ✅ | `category:create` IPC → saved to `categories` table |
+| Alt Flow 1.2: assign to existing | ✅ | Same as main flow |
+| Persistence across navigation | ✅ | Transactions seeded to SQLite on first load; categorizations survive page changes |
+
+**Key files:**
+- `src/renderer/src/pages/Transactions.tsx` — main page (account selector, filters, table)
+- `src/renderer/src/components/domain/TransactionRow.tsx` — per-row category badge + confirm/tag buttons
+- `src/renderer/src/components/domain/CategoryPicker.tsx` — modal for picking/creating categories
+- `src/renderer/src/hooks/useTransactions.ts` — IPC calls + Zustand wiring
+- `src/main/services/bankingDb.ts` — transaction generation, DB seeding, auto-categorization
+- `src/main/services/categoriesDb.ts` — category CRUD + merchant_mappings persistence
+- `src/shared/schema/transaction.ts` — `transactions`, `categories`, `merchant_mappings` tables
+
+---
+
+## How mock → real works
+
+Every service has an interface. The main process wires a concrete implementation at startup. Swap the implementation in `src/main/index.ts` — nothing else changes.
+
+```
+src/main/services/
+  banking.ts         ← BankingService interface + MockBankingService (static data)
+  bankingDb.ts       ← DatabaseBankingService (SQLite + deterministic mock transactions)
+  categoriesDb.ts    ← DatabaseCategoryService (SQLite — this is ALREADY the real impl)
+  categories.ts      ← CategoryService interface + MockCategoryService (in-memory)
+  portfolio.ts       ← PortfolioService interface + MockPortfolioService
+  ...
+```
+
+**To swap mock → real:**
+
+1. Implement the service interface in a new file (e.g., `bankingTink.ts`)
+2. Add an env flag in `.env.example` (e.g., `USE_REAL_BANKING=false`)
+3. In `src/main/index.ts`, add the flag to the `env` object and swap the import:
+
+```typescript
+const banking = env.useRealBanking
+  ? new TinkBankingService(env.tinkApiKey)   // your real implementation
+  : new DatabaseBankingService()              // existing DB mock
+```
+
+**Current env flags:**
+```
+USE_REAL_BANKING=false    # UC9  — swap DatabaseBankingService for a live open-banking client
+USE_REAL_PORTFOLIO=false  # UC2  — swap MockPortfolioService for a brokerage API client
+USE_REAL_NEWS=false       # UC3  — swap MockNewsService for a live RSS/news feed
+ANTHROPIC_API_KEY=...     # UC7  — if set, uses real AgentService; otherwise uses MockAgentService
+```
+
+---
+
+## How to implement your use case
+
+Follow this exact order for every feature. Do not skip steps.
+
+### Step 1 — Service layer (main process only)
+
+Your service file in `src/main/services/` already has an interface and a mock. Flesh out the mock so it returns realistic data, then optionally add a real implementation.
+
+**What a service looks like:**
+```typescript
+// src/main/services/myFeature.ts
+export interface MyFeatureService {
+  list(): Promise<MyEntity[]>
+  create(input: CreateMyEntityInput): Promise<MyEntity>
+}
+
+export class MockMyFeatureService implements MyFeatureService {
+  async list(): Promise<MyEntity[]> {
+    return [/* realistic mock data */]
+  }
+  async create(input: CreateMyEntityInput): Promise<MyEntity> {
+    // return a constructed object from input
+  }
+}
+```
+
+### Step 2 — IPC handler (already registered)
+
+`src/main/ipc.ts` already registers all channels from `src/shared/ipc.ts`. Find your channels there — they already delegate to the service. If you need a new channel, add it to both `src/shared/ipc.ts` and `src/main/ipc.ts`.
+
+```typescript
+// src/main/ipc.ts — find your UC's section and verify the handler calls the right method
+handle('myfeature:create', (data) => deps.myFeature.create(data))
+```
+
+Then wire your service in `src/main/index.ts`:
+```typescript
+registerAllHandlers({
+  // ...existing services...
+  myFeature: new MockMyFeatureService(),
+})
+```
+
+### Step 3 — Zustand store
+
+Your store file in `src/renderer/src/stores/` already has the basic shape. Add state and actions for your feature:
+
+```typescript
+// src/renderer/src/stores/myFeatureStore.ts
+import { create } from 'zustand'
+import type { MyEntity } from '@shared/schema'
+
+interface MyFeatureState {
+  items:    MyEntity[]
+  setItems: (items: MyEntity[]) => void
+}
+
+export const useMyFeatureStore = create<MyFeatureState>((set) => ({
+  items:    [],
+  setItems: (items) => set({ items }),
+}))
+```
+
+### Step 4 — Custom hook
+
+The hook is the glue between IPC and the store. Call `window.api` here, never in a component.
+
+```typescript
+// src/renderer/src/hooks/useMyFeature.ts
+import { useEffect } from 'react'
+import { useMyFeatureStore } from '../stores/myFeatureStore'
+
+export function useMyFeature() {
+  const { items, setItems } = useMyFeatureStore()
+
+  useEffect(() => {
+    window.api['myfeature:list']().then(setItems).catch(console.error)
+  }, [setItems])
+
+  async function create(input: CreateMyEntityInput) {
+    const created = await window.api['myfeature:create'](input)
+    setItems([...items, created])
+    return created
+  }
+
+  return { items, create }
+}
+```
+
+**Important:** IPC serializes data as JSON. `Date` objects come back as strings. Convert them on arrival:
+```typescript
+.then((rows) => rows.map((r) => ({ ...r, date: new Date(r.date as unknown as string) })))
+```
+
+### Step 5 — Components
+
+Build bottom-up: small domain components first, then compose them into the page.
+
+- Reuse what's in `src/renderer/src/components/ui/` (`Card`, `Button`, `Badge`, `Spinner`, `Modal`, `Select`, `Input`)
+- Add domain-specific components in `src/renderer/src/components/domain/`
+- All styling uses CSS variables defined in `src/renderer/src/globals.css` — no hardcoded colors
+
+### Step 6 — Page
+
+Your page file already exists in `src/renderer/src/pages/`. Replace the stub with your implementation.
+
+---
+
+## Adding a new DB table
+
+If your feature needs a new table:
+
+1. Add the Drizzle table definition in `src/shared/schema/yourDomain.ts`
+2. Export it from `src/shared/schema/index.ts`
+3. Generate the migration:
+   ```bash
+   cd apps/desktop
+   npx drizzle-kit generate
+   ```
+4. The migration runner in `src/main/database.ts` applies migrations automatically at startup — no manual `migrate` command needed
+
+Migration files go in `apps/desktop/drizzle/`. Commit them.
+
+---
+
+## What each UC needs to do (gaps + starting points)
+
+### UC1 — Group Expense Splitting
+- `src/main/services/groupCalc.ts` has the interface and mock — the mock already handles create/addMember/addExpense/balances
+- The balance calculation algorithm is the core of this UC — implement `calculateBalances()` first and test it in isolation
+- Alt Flow 2 (link a bank transaction as a group expense): `group:linkTransaction` IPC is wired; the service needs to actually associate the transaction with the expense in the DB — add a `transaction_id` FK column to `group_expenses` (already in the schema)
+- Page: `src/renderer/src/pages/Groups.tsx`
+
+### UC2 — Investment Portfolios
+- `src/main/services/portfolio.ts` has the interface and mock
+- For EVM wallets: `src/main/services/web3.ts` uses `viem` — `isAddress()` validates the address, `createPublicClient()` fetches the balance
+- `portfolio:connectWallet` IPC is wired; the service needs to call `web3.ts` to validate + fetch
+- Alt Flow 1b (decentralized wallet): call `web3Service.connectWallet(address, chain)` from within `MockPortfolioService.connectWallet()`
+- Page: `src/renderer/src/pages/Portfolio.tsx`
+
+### UC3 — Personalized News Feed
+- `src/main/services/news.ts` has the interface and mock — the mock returns static articles
+- Set `USE_REAL_NEWS=true` and implement a real feed: fetch from NewsAPI using `process.env.NEWS_API_KEY`, filter by tags
+- `news:autoTags` should derive tags from connected portfolio symbols — the service needs to call `portfolioService.list()` to get holdings, then map symbols to topic tags
+- Page: `src/renderer/src/pages/NewsFeed.tsx`
+
+### UC4 — Non-Liquid Assets
+- `src/main/services/assets.ts` and `priceCheck.ts` have the interface and mocks
+- `priceCheck.ts` returns a `PriceComparison` — implement the "is price out of range?" logic (the spec says to flag when the user's price deviates significantly from similar assets in the area)
+- When `isOutOfRange` is true, show the warning UI (Alt Flow 1) before confirming
+- Page: `src/renderer/src/pages/Assets.tsx`
+
+### UC5 — Expense Reduction Goals
+- `src/main/services/goals.ts` has the interface and mock — `create()` and `list()` work
+- Add threshold notification logic: after each `bank:sync`, check if any active `expense_goals` are near their `limit_amount` based on recent spending in the matching category
+- The DB table `expense_goals` already exists (see `src/shared/schema/goal.ts`)
+- Page: `src/renderer/src/pages/Goals.tsx` (share the page with UC11 via tabs)
+
+### UC6 — Support
+- `src/main/services/support.ts` has the interface and mock — `submit()` is wired
+- The mock logs the ticket but doesn't send it anywhere — real implementation: POST to a Zendesk/HelpScout API or send an email
+- The DB table `support_tickets` already exists
+- Page: `src/renderer/src/pages/Support.tsx` — already has the form UI
+
+### UC7 — AI Agent (NER-driven)
+- `src/main/services/agent.ts` has a real `AgentService` (uses Claude API) and a `MockAgentService`
+- Set `ANTHROPIC_API_KEY` in `.env` and the real service is automatically used
+- The current `agent:process` handler is text-in / text-out; the spec requires CRUD actions (step 7: "data written to DB"). To implement this, the agent service needs access to other services (banking, goals) as dependencies — pass them via the constructor or via the IPC handler
+- The entity extraction tool schema is already defined in `src/shared/schema/agent.ts`
+- Page: `src/renderer/src/pages/Agent.tsx`
+
+### UC8 — Financial Profile Summary (Dashboard)
+- The dashboard exists at `src/renderer/src/pages/Dashboard.tsx` with static placeholder sections
+- Real data needed: liquidity forecast (call `forecast:liquidity`), portfolio breakdown (call `portfolio:list` + `portfolio:assets`), goal progress (call `goal:list`)
+- Each dashboard section already shows the correct placeholder — replace the static data with real IPC calls
+
+### UC11 — Financial Obligation Planning
+- `savings_plans` table already exists in the DB (see `drizzle/0000_*.sql`)
+- `src/main/services/goals.ts` has `getSavingsPlan()` but the IPC contract is missing create/update/markPaid channels — add them to `src/shared/ipc.ts` and `src/main/ipc.ts`
+- The monthly savings calculation: `monthlyAmount = amount / monthsUntilDue`
+- Virtual reservation: the spec says to subtract `reservedAmount` from the displayed balance — this is currently not wired to any balance display. You'd need to subtract it in `DatabaseBankingService.getTotalBalance()` or show it as a separate "reserved" line on the dashboard
+- Page: `src/renderer/src/pages/Goals.tsx` (add an "Obligations" tab alongside Goals)
+
+### UC12 — Export Financial Report
+- Zero foundation — no IPC channel, no service interface, no schema table
+- To add: create `src/main/services/export.ts` with an `ExportService` interface, add `'export:generate'` to `src/shared/ipc.ts`, register in `src/main/ipc.ts`, wire in `src/main/index.ts`
+- For PDF: use `electron-pdf` or write HTML to a temp file then call `win.webContents.printToPDF()`
+- For CSV: use Node's built-in string formatting or a lightweight library
+- A new page is needed: `src/renderer/src/pages/Export.tsx`, and a sidebar link in `src/renderer/src/components/layout/Sidebar.tsx`
+
+---
+
+## Important conventions (quick reference)
+
+| Rule | Why |
+|---|---|
+| All DB access in `src/main/` only | Renderer has no access to `better-sqlite3` |
+| All external API calls in `src/main/` only | Claude, News, Web3 never in the renderer |
+| Use `window.api['channel:name']()` — never `ipcRenderer.send` | Type safety via the IPC contract |
+| IPC JSON serializes `Date` as string | Always convert back with `new Date(row.date as unknown as string)` |
+| Dates from Drizzle are already `Date` objects | Only the IPC crossing needs conversion |
+| No prop drilling past 2 levels | Use Zustand stores instead |
+| CSS only via CSS variables | See `src/renderer/src/globals.css` for the full list (`--color-accent`, `--color-surface`, etc.) |
+
+Full architecture details → `technicalReference.md`  
+Build guide (phases 0–6) → `omnifin_dev_guide.md`

@@ -1,16 +1,29 @@
 import { NavLink } from 'react-router-dom'
+import {
+  LayoutDashboard,
+  Landmark,
+  ArrowLeftRight,
+  Users,
+  TrendingUp,
+  Building2,
+  Target,
+  Newspaper,
+  Sparkles,
+  LifeBuoy,
+  type LucideIcon,
+} from 'lucide-react'
 
-const links = [
-  { to: '/dashboard',    label: 'Dashboard',      icon: '📊' },
-  { to: '/accounts',     label: 'Accounts',        icon: '🏦' },
-  { to: '/transactions', label: 'Transactions',    icon: '💳' },
-  { to: '/groups',       label: 'Expense Groups',  icon: '👥' },
-  { to: '/portfolio',    label: 'Portfolio',       icon: '📈' },
-  { to: '/assets',       label: 'Assets',          icon: '🏠' },
-  { to: '/goals',        label: 'Goals',           icon: '🎯' },
-  { to: '/news',         label: 'Market News',     icon: '📰' },
-  { to: '/agent',        label: 'AI Agent',        icon: '🤖' },
-  { to: '/support',      label: 'Help Center',     icon: '❓' },
+const links: { to: string; label: string; Icon: LucideIcon }[] = [
+  { to: '/dashboard',    label: 'Dashboard',     Icon: LayoutDashboard },
+  { to: '/accounts',     label: 'Accounts',       Icon: Landmark        },
+  { to: '/transactions', label: 'Transactions',   Icon: ArrowLeftRight  },
+  { to: '/groups',       label: 'Expense Groups', Icon: Users           },
+  { to: '/portfolio',    label: 'Portfolio',      Icon: TrendingUp      },
+  { to: '/assets',       label: 'Assets',         Icon: Building2       },
+  { to: '/goals',        label: 'Goals',          Icon: Target          },
+  { to: '/news',         label: 'Market News',    Icon: Newspaper       },
+  { to: '/agent',        label: 'AI Agent',       Icon: Sparkles        },
+  { to: '/support',      label: 'Help Center',    Icon: LifeBuoy        },
 ]
 
 export default function Sidebar(): React.JSX.Element {
@@ -34,10 +47,10 @@ export default function Sidebar(): React.JSX.Element {
       </div>
 
       <nav style={{ padding: '0.75rem 0', flex: 1 }}>
-        {links.map((l) => (
+        {links.map(({ to, label, Icon }) => (
           <NavLink
-            key={l.to}
-            to={l.to}
+            key={to}
+            to={to}
             style={({ isActive }) => ({
               display: 'flex',
               alignItems: 'center',
@@ -52,8 +65,8 @@ export default function Sidebar(): React.JSX.Element {
               transition: 'color 0.15s, background 0.15s',
             })}
           >
-            <span style={{ fontSize: '1rem' }}>{l.icon}</span>
-            {l.label}
+            <Icon size={16} strokeWidth={1.75} />
+            {label}
           </NavLink>
         ))}
       </nav>

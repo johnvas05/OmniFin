@@ -37,3 +37,7 @@ body {
   background: var(--color-border);
   border-radius: 3px;
 }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
