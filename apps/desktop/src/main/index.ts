@@ -1,33 +1,49 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import dotenv from 'dotenv'
 import icon from '../../resources/icon.png?asset'
 
+import { runMigrations } from './database'
+import { registerAllHandlers } from './ipc'
+import { MockBankingService } from './services/banking'
+import { MockPortfolioService } from './services/portfolio'
+import { MockGroupService } from './services/groupCalc'
+import { AgentService, MockAgentService } from './services/agent'
+import { MockNewsService } from './services/news'
+import { MockCategoryService } from './services/categories'
+import { MockGoalsService } from './services/goals'
+import { MockLiquidityService } from './services/liquidity'
+import { MockPriceCheckService } from './services/priceCheck'
+import { MockAssetService } from './services/assets'
+import { MockSupportService } from './services/support'
+
+dotenv.config()
+
 function createWindow(): void {
-  // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
-    show: false,
+    width:           1280,
+    height:          800,
+    minWidth:        900,
+    minHeight:       600,
+    show:            false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
-    }
+      preload:          join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration:  false,   // NEVER true — security requirement
+      sandbox:          false,
+    },
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  mainWindow.on('ready-to-show', () => { mainWindow.show() })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -35,40 +51,45 @@ function createWindow(): void {
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.omnifin')
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  // Run DB migrations before registering handlers
+  try {
+    runMigrations()
+  } catch (err) {
+    console.warn('[DB] Migration warning (safe to ignore on first run if drizzle folder missing):', err)
+  }
+
+  // Wire services — use real AgentService if API key is present, mock otherwise
+  const apiKey   = process.env['ANTHROPIC_API_KEY']
+  const banking  = new MockBankingService()
+
+  registerAllHandlers({
+    banking,
+    portfolio:  new MockPortfolioService(),
+    groups:     new MockGroupService(),
+    agent:      apiKey ? new AgentService(apiKey) : new MockAgentService(),
+    news:       new MockNewsService(),
+    categories: new MockCategoryService(),
+    goals:      new MockGoalsService(),
+    liquidity:  new MockLiquidityService(banking),
+    priceCheck: new MockPriceCheckService(),
+    assets:     new MockAssetService(),
+    support:    new MockSupportService(),
+  })
 
   createWindow()
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
+  app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+  if (process.platform !== 'darwin') app.quit()
 })
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.

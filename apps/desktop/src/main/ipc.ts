@@ -1,0 +1,95 @@
+import { ipcMain } from 'electron'
+import type { IpcAPI } from '../shared/ipc'
+import type { BankingService } from './services/banking'
+import type { PortfolioService } from './services/portfolio'
+import type { GroupService } from './services/groupCalc'
+import type { AgentServiceInterface } from './services/agent'
+import type { NewsService } from './services/news'
+import type { CategoryService } from './services/categories'
+import type { GoalsService } from './services/goals'
+import type { LiquidityService } from './services/liquidity'
+import type { PriceCheckService } from './services/priceCheck'
+import type { AssetService } from './services/assets'
+import type { SupportService } from './services/support'
+
+// Type-safe IPC handler wrapper
+function handle<K extends keyof IpcAPI>(
+  channel: K,
+  handler: (...args: Parameters<IpcAPI[K] extends (...a: never[]) => unknown ? IpcAPI[K] : never>) => ReturnType<IpcAPI[K] extends (...a: never[]) => unknown ? IpcAPI[K] : never>
+): void {
+  ipcMain.handle(channel as string, (_event, ...args: unknown[]) =>
+    (handler as (...a: unknown[]) => unknown)(...args)
+  )
+}
+
+export interface ServiceDependencies {
+  banking:    BankingService
+  portfolio:  PortfolioService
+  groups:     GroupService
+  agent:      AgentServiceInterface
+  news:       NewsService
+  categories: CategoryService
+  goals:      GoalsService
+  liquidity:  LiquidityService
+  priceCheck: PriceCheckService
+  assets:     AssetService
+  support:    SupportService
+}
+
+export function registerAllHandlers(deps: ServiceDependencies): void {
+  // ── Banking ──────────────────────────────────────────────────────────────
+  handle('bank:list',         ()           => deps.banking.getAccounts())
+  handle('bank:connect',      (data)       => deps.banking.connect(data))
+  handle('bank:transactions', (accountId)  => deps.banking.getTransactions(accountId as string))
+  handle('bank:sync',         (accountId)  => deps.banking.sync(accountId as string))
+  handle('bank:totalBalance', ()           => deps.banking.getTotalBalance())
+
+  // ── Portfolios ────────────────────────────────────────────────────────────
+  handle('portfolio:list',          ()              => deps.portfolio.list())
+  handle('portfolio:connect',       (data)          => deps.portfolio.connect(data))
+  handle('portfolio:assets',        (portfolioId)   => deps.portfolio.getAssets(portfolioId as string))
+  handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
+
+  // ── Groups ────────────────────────────────────────────────────────────────
+  handle('group:create',          (data)                           => deps.groups.create(data))
+  handle('group:list',            ()                               => deps.groups.list())
+  handle('group:addMember',       (groupId, name, isDummy)        => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
+  handle('group:addExpense',      (data)                           => deps.groups.addExpense(data))
+  handle('group:balances',        (groupId)                        => deps.groups.getBalances(groupId as string))
+  handle('group:linkTransaction', (groupId, transactionId, memberIds) =>
+    deps.groups.linkTransaction(groupId as string, transactionId as string, memberIds as string[])
+  )
+
+  // ── Non-Liquid Assets ─────────────────────────────────────────────────────
+  handle('asset:add',        (data)  => deps.assets.add(data))
+  handle('asset:list',       ()      => deps.assets.list())
+  handle('asset:priceCheck', (data)  => deps.priceCheck.check(data))
+
+  // ── AI Agent ──────────────────────────────────────────────────────────────
+  handle('agent:process', (data) => deps.agent.process(data))
+
+  // ── News ──────────────────────────────────────────────────────────────────
+  handle('news:feed',            (tags)  => deps.news.getFeed(tags as string[] | undefined))
+  handle('news:autoTags',        ()      => deps.news.getAutoTags())
+  handle('news:savePreferences', (tags)  => deps.news.savePreferences(tags as string[]))
+  handle('news:preferences',     ()      => deps.news.getPreferences())
+
+  // ── Goals ─────────────────────────────────────────────────────────────────
+  handle('goal:create',      (data)   => deps.goals.create(data))
+  handle('goal:list',        ()       => deps.goals.list())
+  handle('goal:delete',      (goalId) => deps.goals.delete(goalId as string))
+  handle('goal:savingsPlan', (goalId) => deps.goals.getSavingsPlan(goalId as string))
+
+  // ── Categories ────────────────────────────────────────────────────────────
+  handle('category:list',         ()                         => deps.categories.list())
+  handle('category:assign',       (data)                     => deps.categories.assign(data))
+  handle('category:create',       (data)                     => deps.categories.create(data))
+  handle('category:bulkReassign', (merchant, categoryId)     => deps.categories.bulkReassign(merchant as string, categoryId as string))
+
+  // ── Support ───────────────────────────────────────────────────────────────
+  handle('support:submit', (data) => deps.support.submit(data))
+
+  // ── Forecasting ───────────────────────────────────────────────────────────
+  handle('forecast:liquidity', (period) => deps.liquidity.forecast(period as '1w' | '1m' | '1y'))
+  handle('forecast:netWorth',  ()       => deps.liquidity.getNetWorth())
+}
