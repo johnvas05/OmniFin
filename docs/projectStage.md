@@ -6,11 +6,38 @@
 
 ## Current Stage: Late Feature Development
 
-The core application shell and all foundational infrastructure are complete. Two use cases (UC9, UC10) are fully implemented with real database persistence. The remaining use cases have functional UI stubs, full IPC wiring, and mock services that return realistic data — they are ready to be swapped for real implementations. Most recently, the news feed (UC3) was upgraded from a static mock to a live Finnhub API integration.
+The core application shell and all foundational infrastructure are complete. Three use cases (UC1, UC9, UC10) are fully implemented with real database persistence. The remaining use cases have functional UI stubs, full IPC wiring, and mock services that return realistic data — they are ready to be swapped for real implementations. The persistence layer was migrated from embedded SQLite to MariaDB running in Docker.
 
 ---
 
 ## Latest Changes (session — 2026-05-26)
+
+### Storage tech change — SQLite → MariaDB (Docker)
+
+| Change | Detail |
+|---|---|
+| Database engine | Replaced embedded `better-sqlite3` with **MariaDB 11** in a Docker container (`omnifin-mariadb`). Host port `3310` → container `3306`. |
+| Driver | Swapped `better-sqlite3` (sync, native) for `mysql2` (async, pure-JS). Removed `electron-rebuild` postinstall — no more native compilation. |
+| Schemas | All 11 schema files rewritten from `sqliteTable` → `mysqlTable`. Type mapping: `text` PK → `varchar(32)`, `real` → `double`, `integer/boolean` → `boolean`, `integer/timestamp` → `timestamp(3)`, string enums → `mysqlEnum`. |
+| Migrations | Old SQLite migrations deleted; regenerated against the MySQL dialect under `drizzle/0000_*.sql`. 19 tables, FKs preserved. |
+| Service code | All `.returning()` calls refactored (mysql2 has no equivalent) — services now generate cuid2 IDs at the call site and construct return values. `.onConflictDoNothing()` → `.ignore()` (chained **before** `.values(...)`). `.onConflictDoUpdate({ target, set })` → `.onDuplicateKeyUpdate({ set })`. |
+| Startup | `database.ts` now uses `mysql.createPool` with a connection retry loop (up to 30 attempts × 1s) so the Electron main process tolerates Docker still warming up. App quits cleanly with a clear error if MariaDB stays unreachable. |
+| Tooling | `drizzle-kit` upgraded from `0.18` to `0.31` (0.18 doesn't understand `mysqlEnum` etc.); `drizzle.config.ts` switched to `dialect: 'mysql'`. |
+| Env config | `.env.example` adds `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`, `DB_ROOT_PASSWORD`. `dotenv.config()` replaced with side-effect `import 'dotenv/config'` so env is populated before `database.ts` reads it. |
+| Docs | `readme.md` rewritten: Docker added as a prereq; Python/C++ toolchain section removed; new Database section documents the MySQL/Drizzle gotchas (`.ignore()` placement, no `.returning()`, etc.). |
+
+**Files added:** `apps/desktop/docker-compose.yml`.
+**Files removed:** `better-sqlite3`/`@types/better-sqlite3`/`electron-rebuild` deps; the `postinstall` script; the old SQLite migrations.
+**Files changed:** all `src/shared/schema/*.ts`, `src/main/database.ts`, `src/main/index.ts`, `src/main/services/{bankingDb,categoriesDb,groupsDb}.ts`, `drizzle.config.ts`, `.env.example`, `package.json`, `readme.md`.
+
+### UC1 — Group expenses persisted (initial SQLite version, now on MariaDB)
+
+| Change | Detail |
+|---|---|
+| `DatabaseGroupService` added | Implements the existing `GroupService` interface against the `groups` / `group_members` / `group_expenses` / `expense_splits` tables. |
+| `simplifyDebts` exported | The greedy debt-simplification algorithm in `groupCalc.ts` is now exported so the mock and DB services share one implementation. |
+| Service wiring | `src/main/index.ts` swapped `MockGroupService` → `DatabaseGroupService`. |
+| Verified | App starts clean, schema present, inserts/reads/FK constraint enforcement all confirmed (originally on SQLite, re-verified after the MariaDB migration). |
 
 ### UC3 — Live News Feed (Finnhub API)
 
@@ -50,7 +77,7 @@ The core application shell and all foundational infrastructure are complete. Two
 
 | UC | Name | Status | Backend | UI |
 |---|---|---|---|---|
-| UC1 | Group Expense Splitting | Done | Mock service (full calculation logic) | Complete |
+| UC1 | Group Expense Splitting | **Complete** | MariaDB (real) | Complete |
 | UC2 | Investment Portfolios | Stub | Mock service | Stub page |
 | UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
 | UC4 | Non-Liquid Assets | Stub | Mock service | Stub page |
@@ -58,8 +85,8 @@ The core application shell and all foundational infrastructure are complete. Two
 | UC6 | Support / Help Center | Stub | Mock service | Form UI exists |
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
 | UC8 | Financial Profile / Dashboard | Partial | Mock forecast + real banking | Layout complete, some real data |
-| UC9 | Bank Account Connection | **Complete** | SQLite (real) | 4-step wizard complete |
-| UC10 | Transaction Categorization | **Complete** | SQLite (real) | Full category/confirm/bulk UI |
+| UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard complete |
+| UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
 | UC11 | Financial Obligation Planning | Stub | Mock service | Stub page |
 | UC12 | Export Financial Report | **Complete** | PDF + CSV export service | Export page complete |
 
@@ -67,18 +94,19 @@ The core application shell and all foundational infrastructure are complete. Two
 
 ## What Is Fully Real (persists, survives restart)
 
-- Bank accounts — stored in SQLite
-- Transactions — generated deterministically and stored in SQLite
-- Transaction categories and merchant mappings — stored in SQLite
-- News preferences (saved tags) — stored in memory for now (SQLite table exists but not yet wired)
-- Group expenses and balances — mock service (in-memory, resets on restart)
+- Bank accounts — stored in MariaDB
+- Transactions — generated deterministically and stored in MariaDB
+- Transaction categories and merchant mappings — stored in MariaDB
+- News preferences (saved tags) — stored in memory for now (table exists in MariaDB but not yet wired)
+- Groups, members, expenses, and splits — stored in MariaDB
+
+All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
 
 ---
 
 ## What Needs Doing to Reach Production
 
 ### High priority
-- **UC1 Groups** — persist groups, members, and expenses to SQLite (schema and service exist, data is in-memory)
 - **UC5 Goals** — wire spending threshold checks against real transaction data
 - **UC8 Dashboard** — replace mock liquidity forecast with real calculation from actual transactions
 - **UC11 Obligations** — implement savings plan CRUD and virtual balance reservation
@@ -99,9 +127,16 @@ The core application shell and all foundational infrastructure are complete. Two
 
 ```bash
 cd apps/desktop
-cp .env.example .env      # first time — add FINNHUB_API_KEY and optionally ANTHROPIC_API_KEY
-npm install               # first time
-npm run dev               # Electron + Vite HMR
+cp .env.example .env       # first time — DB defaults match docker-compose.yml; add FINNHUB_API_KEY / ANTHROPIC_API_KEY if you want the live integrations
+docker compose up -d       # start MariaDB on host port 3310
+npm install                # first time (no native build needed anymore)
+npm run dev                # Electron + Vite HMR; waits for MariaDB, runs migrations, opens window
+```
+
+Stop the database:
+```bash
+docker compose down        # keeps data
+docker compose down -v     # wipes the volume
 ```
 
 TypeScript check before committing:

@@ -1,6 +1,6 @@
 # OmniFin
 
-> Personal finance hub — Electron + React + TypeScript desktop application.
+> Personal finance hub — Electron + React + TypeScript desktop application backed by **MariaDB** in Docker.
 
 ---
 
@@ -22,40 +22,27 @@
 
 | Requirement | Minimum Version | Recommended | Notes |
 |---|---|---|---|
-| **Node.js** | 22.12.0 | **22.x LTS** | `@electron/rebuild` requires ≥ 22.12.0. Managed via [nvm](https://github.com/nvm-sh/nvm) (macOS/Linux) or [nvm-windows](https://github.com/coreybutler/nvm-windows) |
+| **Node.js** | 20.x | **22.x LTS** | Managed via [nvm](https://github.com/nvm-sh/nvm) (macOS/Linux) or [nvm-windows](https://github.com/coreybutler/nvm-windows) |
 | **npm** | 10.x | 10.x | Bundled with Node.js 22 |
-| **Python** | 3.8+ | 3.10+ | Required by `node-gyp` for building native modules (`better-sqlite3`) |
-| **C/C++ compiler** | — | — | See [platform-specific instructions](#platform-specific-setup) below |
+| **Docker Desktop** | 4.x | Latest | Hosts the MariaDB container. Install from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop) |
 | **Git** | 2.x | Latest | For version control |
+
+> **Note:** OmniFin no longer needs Python or a C/C++ toolchain — the previous SQLite backend was native (`better-sqlite3`), but the current MariaDB backend uses the pure-JS `mysql2` driver.
 
 ### Platform-Specific Setup
 
 <details>
 <summary><strong>🍎 macOS</strong></summary>
 
-1. **Install Xcode Command Line Tools** (provides `clang` C/C++ compiler):
-   ```bash
-   xcode-select --install
-   ```
-   > If already installed, this will print an error — that's fine.
+1. **Install Docker Desktop** from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop) and start it.
 
 2. **Install Node.js via nvm:**
    ```bash
-   # Install nvm (if not already installed)
    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-
    # Restart your terminal, then:
    nvm install 22
    nvm use 22
-
-   # Verify
    node --version   # should print v22.x.x
-   npm --version    # should print 10.x.x
-   ```
-
-3. **Python 3** ships with macOS. Verify with:
-   ```bash
-   python3 --version
    ```
 
 </details>
@@ -63,67 +50,28 @@
 <details>
 <summary><strong>🪟 Windows</strong></summary>
 
-1. **Install the Visual Studio Build Tools** (provides the MSVC C/C++ compiler needed by `node-gyp`):
-   - Download [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
-   - In the installer, select **"Desktop development with C++"**
-   - Alternatively, install via npm after installing Node:
-     ```powershell
-     npm install --global windows-build-tools
-     ```
+1. **Install Docker Desktop** (requires WSL 2) from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop).
 
 2. **Install Node.js via nvm-windows:**
    - Download [nvm-windows](https://github.com/coreybutler/nvm-windows/releases) and run the installer
-   - Open a **new** PowerShell/cmd window:
+   - In a **new** PowerShell window:
      ```powershell
      nvm install 22
      nvm use 22
-
-     # Verify
-     node --version
-     npm --version
      ```
-
-3. **Install Python 3:**
-   - Download from [python.org](https://www.python.org/downloads/)
-   - ✅ Check **"Add Python to PATH"** during installation
-   - Verify:
-     ```powershell
-     python --version
-     ```
-
-4. **Set npm's Python path** (if `node-gyp` can't find it):
-   ```powershell
-   npm config set python "C:\Path\To\python.exe"
-   ```
 
 </details>
 
 <details>
 <summary><strong>🐧 Linux (Ubuntu/Debian)</strong></summary>
 
-1. **Install build essentials** (provides `gcc`/`g++` and `make`):
-   ```bash
-   sudo apt update
-   sudo apt install -y build-essential python3 python3-pip
-   ```
+1. **Install Docker Engine + Compose plugin:** follow [docs.docker.com/engine/install](https://docs.docker.com/engine/install/) for your distro.
 
 2. **Install Node.js via nvm:**
    ```bash
-   # Install nvm
    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-
-   # Restart your terminal, then:
    nvm install 22
    nvm use 22
-
-   # Verify
-   node --version
-   npm --version
-   ```
-
-3. **(Optional) For building `.deb`/`.snap` packages:**
-   ```bash
-   sudo apt install -y dpkg fakeroot snapcraft
    ```
 
 </details>
@@ -144,14 +92,23 @@ cd apps/desktop
 cp .env.example .env
 # Edit .env to add your API keys (see section below)
 
-# 4. Install dependencies (first time, or after pulling new changes)
+# 4. Start MariaDB (Docker must be running first)
+docker compose up -d
+
+# 5. Install dependencies (first time, or after pulling new changes)
 npm install
 
-# 5. Start the development server (Electron + Vite HMR)
+# 6. Start the development server (Electron + Vite HMR)
 npm run dev
 ```
 
-The app window should open automatically. The renderer supports hot module replacement, so UI changes will reflect instantly.
+The app waits ~30s for MariaDB to become reachable, then runs migrations and opens the window. The renderer supports hot module replacement, so UI changes reflect instantly.
+
+To stop the database when you're done:
+```bash
+docker compose down          # stops the container, keeps data
+docker compose down -v       # also removes the volume (full reset)
+```
 
 ---
 
@@ -159,11 +116,24 @@ The app window should open automatically. The renderer supports hot module repla
 
 Copy `.env.example` to `.env` in `apps/desktop/` and configure:
 
+### Database (matches `docker-compose.yml` defaults)
+
+| Variable | Default | Description |
+|---|---|---|
+| `DB_HOST` | `127.0.0.1` | MariaDB host. Leave as `127.0.0.1` when running the container locally. |
+| `DB_PORT` | `3310` | Host port the container publishes. Change here AND in `docker-compose.yml` if 3310 is in use. |
+| `DB_USER` | `omnifin` | App-level user provisioned by the container on first start. |
+| `DB_PASS` | `omnifin` | Password for `DB_USER`. |
+| `DB_NAME` | `omnifin` | Database created on first container start. |
+| `DB_ROOT_PASSWORD` | `rootpw` | MariaDB root password (used by the container, not by the app). |
+
+### API keys and feature flags
+
 | Variable | Required | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Optional | Enables the real AI Agent (UC7). Without it, a mock agent is used. |
-| `NEWS_API_KEY` | Optional | API key for live news feed (UC3). |
-| `USE_REAL_BANKING` | No | Set to `true` to use a live open-banking client instead of the mock (UC9). Default: `false` |
+| `FINNHUB_API_KEY` | Optional | API key for live news feed (UC3). Without it, the mock feed is used. |
+| `USE_REAL_BANKING` | No | Set to `true` to swap the DB-backed mock for a live open-banking client (UC9). Default: `false` |
 | `USE_REAL_PORTFOLIO` | No | Set to `true` to use a real brokerage API instead of the mock (UC2). Default: `false` |
 | `USE_REAL_NEWS` | No | Set to `true` to use a live news feed instead of the mock (UC3). Default: `false` |
 
@@ -199,7 +169,8 @@ All scripts are run from `apps/desktop/`:
 OmniFin/
 ├── apps/
 │   └── desktop/                   # Electron desktop application
-│       ├── drizzle/               # Database migration files
+│       ├── docker-compose.yml     # MariaDB container (port 3310 → 3306)
+│       ├── drizzle/               # Database migration files (MySQL dialect)
 │       ├── resources/             # App icons & static assets
 │       ├── src/
 │       │   ├── main/              # Electron main process
@@ -237,26 +208,23 @@ OmniFin/
 
 ### Database Location
 
-The SQLite database (`omnifin.db`) is stored in the OS-specific application data directory:
+OmniFin data lives in a Docker volume named **`desktop_omnifin-mariadb-data`** (Docker prepends the compose project name `desktop` because the compose file is in `apps/desktop/`). The volume persists across `docker compose down` / restarts. Inspect it with:
 
-| OS | Path |
-|---|---|
-| macOS | `~/Library/Application Support/OmniFin/omnifin.db` |
-| Windows | `%APPDATA%/OmniFin/omnifin.db` |
-| Linux | `~/.config/OmniFin/omnifin.db` |
+```bash
+docker volume inspect desktop_omnifin-mariadb-data
+```
 
-> **Tip:** Delete the database file to reset to a fresh state (useful during development).
+To reset to a fresh state (drops all tables and data):
+```bash
+cd apps/desktop
+docker compose down -v
+docker compose up -d
+# Next `npm run dev` will re-apply migrations into the empty database.
+```
 
-### Native Module Compilation (`better-sqlite3`)
+### No Native Module Compilation
 
-This project uses [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3), which is a native Node.js addon. It must be compiled for your OS and architecture during `npm install`. The `postinstall` script runs `electron-rebuild` automatically to compile it against Electron's version of Node.
-
-**If `npm install` fails on native module compilation:**
-
-- **macOS:** Make sure Xcode Command Line Tools are installed (`xcode-select --install`)
-- **Windows:** Make sure Visual Studio Build Tools with C++ are installed
-- **Linux:** Make sure `build-essential` is installed (`sudo apt install build-essential`)
-- **All platforms:** Make sure Python 3 is installed and discoverable by `node-gyp`
+The MariaDB backend uses [`mysql2`](https://github.com/sidorares/node-mysql2), a pure-JavaScript driver — no C/C++ toolchain or `node-gyp` required. `npm install` is just an `npm install`.
 
 ### Line Endings
 
@@ -289,47 +257,60 @@ npm run build:linux
 
 ## Database
 
-OmniFin uses **SQLite** via **Drizzle ORM**. Migrations are applied automatically at app startup.
+OmniFin uses **MariaDB 11** via **Drizzle ORM** with the **`mysql2`** driver. The container is managed by `docker-compose.yml` (see `apps/desktop/`). Migrations are applied automatically when the Electron main process starts, after a connection retry loop that tolerates Docker still warming up.
+
+### Connecting from outside the app
+
+```bash
+# Quick shell
+docker exec -it omnifin-mariadb mariadb -uomnifin -pomnifin omnifin
+
+# Or from a host MySQL/MariaDB client
+mariadb -h 127.0.0.1 -P 3310 -u omnifin -pomnifin omnifin
+```
 
 ### Adding a New Table
 
-1. Define the Drizzle table in `src/shared/schema/yourDomain.ts`
-2. Export it from `src/shared/schema/index.ts`
-3. Generate the migration:
+1. Define the Drizzle table in `src/shared/schema/yourDomain.ts` using `mysqlTable` and the MySQL column types (`varchar`, `double`, `boolean`, `timestamp`, `mysqlEnum`, etc.).
+2. Export it from `src/shared/schema/index.ts`.
+3. Generate the migration (no DB connection required for `generate`):
    ```bash
    cd apps/desktop
    npx drizzle-kit generate
    ```
-4. Commit the generated migration file from `drizzle/`
+4. Commit the generated migration file from `drizzle/`.
 
-Migrations run automatically on app launch — no manual `migrate` command is needed.
+The next time the app starts, the new migration is applied automatically.
+
+### MariaDB-specific notes for Drizzle
+
+| SQLite (old)                       | MariaDB equivalent in this project              |
+|---                                 |---                                              |
+| `text('id').primaryKey()`          | `varchar('id', { length: 32 }).primaryKey()`    |
+| `real('amount')`                   | `double('amount')`                              |
+| `integer('x', { mode: 'boolean' })`| `boolean('x')` (stored as `tinyint(1)`)         |
+| `integer('x', { mode: 'timestamp' })` | `timestamp('x', { fsp: 3 })`                 |
+| `text('x', { enum: [...] })`       | `mysqlEnum('x', [...])`                         |
+| `.onConflictDoNothing()`           | `.ignore()` (chained **before** `.values(...)`) |
+| `.onConflictDoUpdate({ target, set })` | `.onDuplicateKeyUpdate({ set })` (no target) |
+| `.returning()`                     | Not supported — generate the ID via `createId()` at the call site and construct the return value yourself. |
 
 ---
 
 ## Troubleshooting
 
 <details>
-<summary><strong>npm install fails with <code>node-gyp</code> errors</strong></summary>
+<summary><strong><code>Could not reach MariaDB at 127.0.0.1:3310</code> on app start</strong></summary>
 
-This usually means the C/C++ build toolchain is missing.
-
-- **macOS:** `xcode-select --install`
-- **Windows:** Install Visual Studio Build Tools with the "Desktop development with C++" workload
-- **Linux:** `sudo apt install build-essential`
-
-Then delete `node_modules` and `package-lock.json` and run `npm install` again.
-
-</details>
-
-<details>
-<summary><strong>npm command not found / EPERM error on npm</strong></summary>
-
-If using `nvm`, your Node installation may be corrupted. Reinstall:
+The Electron main process retries for ~30s before giving up. Check:
 
 ```bash
-nvm install 20 --reinstall-packages-from=current
-nvm use 20
+docker compose ps                 # is the container Up & healthy?
+docker compose logs mariadb       # what does MariaDB say?
+docker exec omnifin-mariadb mariadb -uomnifin -pomnifin omnifin -e "SELECT 1;"
 ```
+
+If the container is missing, `docker compose up -d`. If port 3310 is already in use on your machine (e.g. an existing MariaDB), change `DB_PORT` in `.env` **and** in `docker-compose.yml`, then `docker compose up -d`.
 
 </details>
 
@@ -337,11 +318,9 @@ nvm use 20
 <summary><strong>Electron shows a white/blank window</strong></summary>
 
 - Check the terminal for errors
-- Make sure `.env` exists (even if empty): `cp .env.example .env`
-- Try deleting the database file and restarting:
-  - macOS: `rm ~/Library/Application\ Support/OmniFin/omnifin.db`
-  - Windows: Delete `%APPDATA%/OmniFin/omnifin.db`
-  - Linux: `rm ~/.config/OmniFin/omnifin.db`
+- Make sure `.env` exists: `cp .env.example .env`
+- Make sure MariaDB is running: `docker compose up -d`
+- Reset to a clean DB: `docker compose down -v && docker compose up -d`
 
 </details>
 
@@ -365,7 +344,7 @@ rm -f *.tsbuildinfo
 <details>
 <summary><strong>Database schema changes not reflected</strong></summary>
 
-Delete the database file (see paths above) and restart the app. Migrations will run fresh from the generated files in `drizzle/`.
+If you pulled new migrations and they didn't apply: stop the app, `docker compose down -v && docker compose up -d` for a fresh DB, then `npm run dev` — migrations re-apply from `drizzle/`.
 
 </details>
 

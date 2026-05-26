@@ -9,7 +9,8 @@
 
 ```bash
 cd apps/desktop
-cp .env.example .env       # first time only — add your ANTHROPIC_API_KEY here
+cp .env.example .env       # first time — add your ANTHROPIC_API_KEY here if you want UC7 live
+docker compose up -d       # start MariaDB (port 3310)
 npm install                # first time only
 npm run dev                # starts Electron with Vite HMR
 ```
@@ -17,11 +18,14 @@ npm run dev                # starts Electron with Vite HMR
 **TypeScript check (run before committing):**
 ```bash
 cd apps/desktop
-node_modules/.bin/tsc --noEmit -p tsconfig.node.json   # main process
-node_modules/.bin/tsc --noEmit -p tsconfig.web.json    # renderer
+npm run typecheck
 ```
 
-The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS. Delete it to start fresh (useful when debugging).
+Database lives in a Docker volume (`desktop_omnifin-mariadb-data`). Reset to a fresh DB:
+```bash
+docker compose down -v && docker compose up -d
+```
+Migrations re-apply automatically on next app launch.
 
 ---
 
@@ -33,8 +37,8 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 |---|---|
 | App shell | Electron window, sidebar, routing, layout |
 | IPC contract | All channels typed in `src/shared/ipc.ts` |
-| DB + migrations | SQLite via Drizzle ORM, migrations in `drizzle/` |
-| Schemas | All domain tables + Zod schemas in `src/shared/schema/` |
+| DB + migrations | **MariaDB** (Docker, port 3310) via Drizzle ORM + `mysql2`; migrations in `drizzle/` |
+| Schemas | All domain tables + Zod schemas in `src/shared/schema/` (uses `mysqlTable`, `varchar`, `double`, `boolean`, `timestamp`, `mysqlEnum`) |
 | UI kit | `Button`, `Card`, `Input`, `Badge`, `Spinner`, `Modal`, `Select` in `src/renderer/src/components/ui/` |
 | Stores | Zustand stores for every domain in `src/renderer/src/stores/` |
 | Dashboard | Static placeholder layout matching the mockup (real data: total balance + accounts list) |
@@ -51,7 +55,7 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 | Enter IBAN + balance + currency | ✅ | Step 1 — validated by Zod (length 15–34) |
 | Review / confirm account mapping | ✅ | Step 2 — shows all entered details |
 | Add label/nickname | ✅ | Step 3 — optional, stored in `bank_accounts.label` |
-| Account saved and shown | ✅ | Persists to SQLite, shown in account list |
+| Account saved and shown | ✅ | Persists to MariaDB, shown in account list |
 | Alt Flow 1: request a bank | ✅ | Modal with name + URL → submits to support service |
 | Alt Flow 2: connect error | ✅ | Inline error with "Try again" |
 
@@ -84,7 +88,7 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 | Alt Flow 1: no match found | ✅ | "Needs Category" badge (status='pending', no categoryId) |
 | Alt Flow 1.1: create new category | ✅ | `category:create` IPC → saved to `categories` table |
 | Alt Flow 1.2: assign to existing | ✅ | Same as main flow |
-| Persistence across navigation | ✅ | Transactions seeded to SQLite on first load; categorizations survive page changes |
+| Persistence across navigation | ✅ | Transactions seeded to MariaDB on first load (via `INSERT IGNORE`); categorizations survive page changes |
 
 **Key files:**
 - `src/renderer/src/pages/Transactions.tsx` — main page (account selector, filters, table)
@@ -245,16 +249,23 @@ Your page file already exists in `src/renderer/src/pages/`. Replace the stub wit
 
 If your feature needs a new table:
 
-1. Add the Drizzle table definition in `src/shared/schema/yourDomain.ts`
-2. Export it from `src/shared/schema/index.ts`
-3. Generate the migration:
+1. Add the Drizzle table definition in `src/shared/schema/yourDomain.ts` — use `mysqlTable` and MySQL column types (`varchar`, `double`, `boolean`, `timestamp`, `mysqlEnum`).
+2. Export it from `src/shared/schema/index.ts`.
+3. Generate the migration (does not need a DB connection):
    ```bash
    cd apps/desktop
    npx drizzle-kit generate
    ```
-4. The migration runner in `src/main/database.ts` applies migrations automatically at startup — no manual `migrate` command needed
+4. The migration runner in `src/main/database.ts` applies migrations automatically at startup — no manual `migrate` command needed.
 
 Migration files go in `apps/desktop/drizzle/`. Commit them.
+
+**MariaDB-specific Drizzle gotchas** (different from the old SQLite code):
+- No `.returning()` on inserts — generate the ID via `createId()` at the call site, then construct the return value yourself (see `groupsDb.ts` `create()`).
+- `.onConflictDoNothing()` → `.ignore()` chained **before** `.values(...)`, not after.
+- `.onConflictDoUpdate({ target, set })` → `.onDuplicateKeyUpdate({ set })` (no `target`; MySQL fires on any unique-key violation).
+- Primary keys are `varchar(32)` (cuid2 fits in 24 chars with headroom).
+- Booleans are stored as `tinyint(1)`. Drizzle handles the JS `boolean` ↔ DB mapping automatically.
 
 ---
 
