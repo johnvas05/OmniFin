@@ -37,7 +37,7 @@ function fmt(amount: number, currency = 'EUR'): string {
 
 // ── Asset Card ─────────────────────────────────────────────────────────────
 
-function AssetCard({ asset }: { asset: NonLiquidAsset }) {
+function AssetCard({ asset, onDelete }: { asset: NonLiquidAsset; onDelete: (id: string) => void }) {
   const icon    = CATEGORY_ICONS[asset.category] ?? '📦'
   const gainLoss =
     asset.purchasePrice != null && asset.purchasePrice > 0
@@ -64,11 +64,19 @@ function AssetCard({ asset }: { asset: NonLiquidAsset }) {
             <p style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--color-text)' }}>{asset.name}</p>
           </div>
         </div>
-        {gainLoss != null && (
-          <Badge variant={gainLoss >= 0 ? 'positive' : 'negative'}>
-            {gainLoss >= 0 ? '+' : ''}{gainLoss.toFixed(1)}%
-          </Badge>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          {gainLoss != null && (
+            <Badge variant={gainLoss >= 0 ? 'positive' : 'negative'}>
+              {gainLoss >= 0 ? '+' : ''}{gainLoss.toFixed(1)}%
+            </Badge>
+          )}
+          <button
+            onClick={() => onDelete(asset.id)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.7rem', padding: '0.15rem 0.3rem', lineHeight: 1 }}
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
@@ -285,7 +293,7 @@ function PriceWarningModal({ open, onClose, comparison }: PriceWarningModalProps
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function Assets(): React.JSX.Element {
-  const { assets, isLoading, add } = useAssets()
+  const { assets, isLoading, add, deleteAsset } = useAssets()
   const [showAddForm, setShowAddForm]     = useState(false)
   const [priceWarning, setPriceWarning]   = useState<PriceComparison | null>(null)
 
@@ -382,7 +390,7 @@ export default function Assets(): React.JSX.Element {
           {/* ── Asset grid ── */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
             {assets.map((a) => (
-              <AssetCard key={a.id} asset={a} />
+              <AssetCard key={a.id} asset={a} onDelete={deleteAsset} />
             ))}
           </div>
         </>

@@ -49,6 +49,7 @@ export type IpcAPI = {
   // ── Banking (UC8, UC9) ──────────────────────────────
   'bank:list':         () => Promise<BankAccount[]>
   'bank:connect':      (data: ConnectBankInput) => Promise<BankAccount>
+  'bank:delete':       (accountId: string) => Promise<void>
   'bank:transactions': (accountId: string) => Promise<Transaction[]>
   'bank:sync':         (accountId: string) => Promise<Transaction[]>
   'bank:totalBalance': () => Promise<number>
@@ -56,12 +57,14 @@ export type IpcAPI = {
   // ── Portfolios (UC2) ───────────────────────────────
   'portfolio:list':          () => Promise<Portfolio[]>
   'portfolio:connect':       (data: ConnectPortfolioInput) => Promise<Portfolio>
+  'portfolio:delete':        (portfolioId: string) => Promise<void>
   'portfolio:assets':        (portfolioId: string) => Promise<Asset[]>
   'portfolio:connectWallet': (address: string, chain: string) => Promise<Portfolio>
 
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>
   'group:list':            () => Promise<Group[]>
+  'group:delete':          (groupId: string) => Promise<void>
   'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<GroupMember>
   'group:getMembers':      (groupId: string) => Promise<GroupMember[]>
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
@@ -72,6 +75,7 @@ export type IpcAPI = {
   // ── Non-Liquid Assets (UC4) ────────────────────────
   'asset:add':        (data: AddAssetInput) => Promise<NonLiquidAsset>
   'asset:list':       () => Promise<NonLiquidAsset[]>
+  'asset:delete':     (assetId: string) => Promise<void>
   'asset:priceCheck': (data: PriceCheckInput) => Promise<PriceComparison>
 
   // ── AI Agent (UC7) ─────────────────────────────────

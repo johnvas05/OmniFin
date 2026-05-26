@@ -268,7 +268,7 @@ function BalanceRow({ balance }: { balance: MemberBalance }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function Groups(): React.JSX.Element {
-  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, loadGroup, addExpense } = useGroups()
+  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, loadGroup, addExpense, deleteGroup } = useGroups()
 
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
   const [addMemberOpen,   setAddMemberOpen]   = useState(false)
@@ -337,7 +337,15 @@ export default function Groups(): React.JSX.Element {
                     transition: 'all 0.15s',
                   }}
                 >
-                  <div>{g.name}</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>{g.name}</span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); deleteGroup(g.id) }}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.7rem', padding: '0 0.1rem', lineHeight: 1 }}
+                    >
+                      ✕
+                    </button>
+                  </div>
                   {g.description && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {g.description}

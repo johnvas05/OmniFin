@@ -15,6 +15,7 @@ import type {
 export interface GroupService {
   create(input: CreateGroupInput): Promise<Group>
   list(): Promise<Group[]>
+  delete(groupId: string): Promise<void>
   addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember>
   getMembers(groupId: string): Promise<GroupMember[]>
   addExpense(input: AddExpenseInput): Promise<GroupExpense>
@@ -103,6 +104,16 @@ export class DatabaseGroupService implements GroupService {
   async list(): Promise<Group[]> {
     const rows = await db.select().from(groups)
     return rows.map(toGroup)
+  }
+
+  async delete(groupId: string): Promise<void> {
+    const expRows = await db.select({ id: groupExpenses.id }).from(groupExpenses).where(eq(groupExpenses.groupId, groupId))
+    if (expRows.length > 0) {
+      await db.delete(expenseSplits).where(inArray(expenseSplits.expenseId, expRows.map((r) => r.id)))
+    }
+    await db.delete(groupExpenses).where(eq(groupExpenses.groupId, groupId))
+    await db.delete(groupMembers).where(eq(groupMembers.groupId, groupId))
+    await db.delete(groups).where(eq(groups.id, groupId))
   }
 
   async addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember> {

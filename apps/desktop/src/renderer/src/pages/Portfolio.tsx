@@ -354,7 +354,7 @@ function AssetTypeBadge({ type }: { type: string }) {
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function Portfolio(): React.JSX.Element {
-  const { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet } = usePortfolio()
+  const { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet, deletePortfolio } = usePortfolio()
   const [showWizard, setShowWizard] = useState(false)
 
   const totalValue        = portfolios.reduce((sum, p) => sum + p.totalValue, 0)
@@ -443,9 +443,14 @@ export default function Portfolio(): React.JSX.Element {
                     </p>
                     <p style={{ fontSize: '0.78rem', color: 'var(--color-muted)' }}>{p.platform}</p>
                   </div>
-                  <Badge variant={p.type === 'crypto' ? 'accent' : 'neutral'}>
-                    {p.type === 'crypto' ? 'Crypto' : 'Brokerage'}
-                  </Badge>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Badge variant={p.type === 'crypto' ? 'accent' : 'neutral'}>
+                      {p.type === 'crypto' ? 'Crypto' : 'Brokerage'}
+                    </Badge>
+                    <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); deletePortfolio(p.id) }} style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+                      ✕
+                    </Button>
+                  </div>
                 </div>
                 <p style={{ fontWeight: 700, fontSize: '1.25rem', color: 'var(--color-accent)' }}>
                   {fmt(p.totalValue, p.currency)}

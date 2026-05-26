@@ -33,5 +33,15 @@ export function usePortfolio() {
     addPortfolio(portfolio)
   }
 
-  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet }
+  const deletePortfolio = async (portfolioId: string): Promise<void> => {
+    await window.api['portfolio:delete'](portfolioId)
+    const ps = await window.api['portfolio:list']()
+    setPortfolios(ps)
+    if (selectedPortfolioId === portfolioId) {
+      selectPortfolio(ps[0]?.id ?? null)
+      setAssets(ps.length > 0 ? await window.api['portfolio:assets'](ps[0]!.id) : [])
+    }
+  }
+
+  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet, deletePortfolio }
 }

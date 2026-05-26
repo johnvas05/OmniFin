@@ -8,6 +8,7 @@ import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/sc
 export interface BankingService {
   connect(input: ConnectBankInput): Promise<BankAccount>
   getAccounts(): Promise<BankAccount[]>
+  delete(accountId: string): Promise<void>
   getTransactions(accountId: string): Promise<Transaction[]>
   sync(accountId: string): Promise<Transaction[]>
   getTotalBalance(): Promise<number>
@@ -93,6 +94,11 @@ export class DatabaseBankingService implements BankingService {
       .where(eq(transactions.accountId, accountId))
       .orderBy(desc(transactions.date))
     return withAutoCategory(rows)
+  }
+
+  async delete(accountId: string): Promise<void> {
+    await db.delete(transactions).where(eq(transactions.accountId, accountId))
+    await db.delete(bankAccounts).where(eq(bankAccounts.id, accountId))
   }
 
   async sync(accountId: string): Promise<Transaction[]> {

@@ -30,5 +30,11 @@ export function useAssets() {
     return { asset: converted, priceCheck }
   }
 
-  return { assets, isLoading, add }
+  async function deleteAsset(assetId: string): Promise<void> {
+    await window.api['asset:delete'](assetId)
+    const list = await window.api['asset:list']()
+    setAssets(list.map(convertDates))
+  }
+
+  return { assets, isLoading, add, deleteAsset }
 }

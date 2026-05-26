@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { nonLiquidAssets } from '../../shared/schema/asset'
@@ -6,6 +7,7 @@ import type { NonLiquidAsset, AddAssetInput } from '../../shared/schema'
 export interface AssetService {
   add(input: AddAssetInput): Promise<NonLiquidAsset>
   list(): Promise<NonLiquidAsset[]>
+  delete(assetId: string): Promise<void>
 }
 
 type AssetRow = typeof nonLiquidAssets.$inferSelect
@@ -28,6 +30,10 @@ export class DatabaseAssetService implements AssetService {
   async list(): Promise<NonLiquidAsset[]> {
     const rows = await db.select().from(nonLiquidAssets).orderBy(nonLiquidAssets.createdAt)
     return rows.map(toAsset)
+  }
+
+  async delete(assetId: string): Promise<void> {
+    await db.delete(nonLiquidAssets).where(eq(nonLiquidAssets.id, assetId))
   }
 
   async add(input: AddAssetInput): Promise<NonLiquidAsset> {

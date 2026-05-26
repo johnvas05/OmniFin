@@ -9,6 +9,7 @@ import type { Portfolio, Asset, ConnectPortfolioInput } from '../../shared/schem
 export interface PortfolioService {
   list(): Promise<Portfolio[]>
   connect(input: ConnectPortfolioInput): Promise<Portfolio>
+  delete(portfolioId: string): Promise<void>
   getAssets(portfolioId: string): Promise<Asset[]>
   connectWallet(address: string, chain: string): Promise<Portfolio>
 }
@@ -52,6 +53,11 @@ export class DatabasePortfolioService implements PortfolioService {
       .from(investmentAssets)
       .where(eq(investmentAssets.portfolioId, portfolioId))
     return rows.map(toAsset)
+  }
+
+  async delete(portfolioId: string): Promise<void> {
+    await db.delete(investmentAssets).where(eq(investmentAssets.portfolioId, portfolioId))
+    await db.delete(portfolios).where(eq(portfolios.id, portfolioId))
   }
 
   async connect(input: ConnectPortfolioInput): Promise<Portfolio> {

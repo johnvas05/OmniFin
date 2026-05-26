@@ -9,6 +9,7 @@ const api = {
   // ── Banking ──────────────────────────────────────────────────────────
   'bank:list':               ipc('bank:list'),
   'bank:connect':            ipc('bank:connect'),
+  'bank:delete':             ipc('bank:delete'),
   'bank:transactions':       ipc('bank:transactions'),
   'bank:sync':               ipc('bank:sync'),
   'bank:totalBalance':       ipc('bank:totalBalance'),
@@ -16,12 +17,14 @@ const api = {
   // ── Portfolios ────────────────────────────────────────────────────────
   'portfolio:list':          ipc('portfolio:list'),
   'portfolio:connect':       ipc('portfolio:connect'),
+  'portfolio:delete':        ipc('portfolio:delete'),
   'portfolio:assets':        ipc('portfolio:assets'),
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
 
   // ── Groups ────────────────────────────────────────────────────────────
   'group:create':              ipc('group:create'),
   'group:list':                ipc('group:list'),
+  'group:delete':              ipc('group:delete'),
   'group:addMember':           ipc('group:addMember'),
   'group:getMembers':          ipc('group:getMembers'),
   'group:addExpense':          ipc('group:addExpense'),
@@ -32,6 +35,7 @@ const api = {
   // ── Non-Liquid Assets ─────────────────────────────────────────────────
   'asset:add':               ipc('asset:add'),
   'asset:list':              ipc('asset:list'),
+  'asset:delete':            ipc('asset:delete'),
   'asset:priceCheck':        ipc('asset:priceCheck'),
 
   // ── AI Agent ──────────────────────────────────────────────────────────

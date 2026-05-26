@@ -64,6 +64,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Banking ──────────────────────────────────────────────────────────────
   handle('bank:list',         ()           => deps.banking.getAccounts())
   handle('bank:connect',      (data)       => deps.banking.connect(data))
+  handle('bank:delete',       (accountId)  => deps.banking.delete(accountId as string))
   handle('bank:transactions', (accountId)  => deps.banking.getTransactions(accountId as string))
   handle('bank:sync',         (accountId)  => deps.banking.sync(accountId as string))
   handle('bank:totalBalance', ()           => deps.banking.getTotalBalance())
@@ -71,12 +72,14 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Portfolios ────────────────────────────────────────────────────────────
   handle('portfolio:list',          ()               => deps.portfolio.list())
   handle('portfolio:connect',       (data)           => deps.portfolio.connect(data))
+  handle('portfolio:delete',        (portfolioId)    => deps.portfolio.delete(portfolioId as string))
   handle('portfolio:assets',        (portfolioId)    => deps.portfolio.getAssets(portfolioId as string))
   handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
 
   // ── Groups ────────────────────────────────────────────────────────────────
   handle('group:create',             (data)                              => deps.groups.create(data))
   handle('group:list',               ()                                  => deps.groups.list())
+  handle('group:delete',             (groupId)                           => deps.groups.delete(groupId as string))
   handle('group:addMember',          (groupId, name, isDummy)            => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
   handle('group:getMembers',         (groupId)                           => deps.groups.getMembers(groupId as string))
   handle('group:addExpense',         (data)                              => deps.groups.addExpense(data))
@@ -87,9 +90,10 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   )
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────────
-  handle('asset:add',        (data)  => deps.assets.add(data))
-  handle('asset:list',       ()      => deps.assets.list())
-  handle('asset:priceCheck', (data)  => deps.priceCheck.check(data))
+  handle('asset:add',        (data)    => deps.assets.add(data))
+  handle('asset:list',       ()        => deps.assets.list())
+  handle('asset:delete',     (assetId) => deps.assets.delete(assetId as string))
+  handle('asset:priceCheck', (data)    => deps.priceCheck.check(data))
 
   // ── AI Agent ──────────────────────────────────────────────────────────────
   handle('agent:process', (data) => deps.agent.process(data))

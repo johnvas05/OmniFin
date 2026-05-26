@@ -1,6 +1,6 @@
 # OmniFin — Project Stage
 
-> Last updated: 2026-05-26
+> Last updated: 2026-05-27
 
 ---
 
@@ -10,7 +10,26 @@ The core application shell and all foundational infrastructure are complete. The
 
 ---
 
-## Latest Changes (session — 2026-05-26, evening)
+## Latest Changes (session — 2026-05-27)
+
+### Dashboard multi-currency display & responsiveness; delete actions for all entity types
+
+| Change | Detail |
+|---|---|
+| Multi-currency net worth | EUR bank account balances are summed separately and shown as the primary large figure. Any non-EUR account balances (USD, GBP, CHF, …) are displayed in a smaller row beneath, each formatted in its own currency. Removed the broken `forecast:netWorth` usage that was naively summing all balances regardless of currency. |
+| Dashboard responsive layout | Replaced fixed inline `gridTemplateColumns` with `.dashboard-grid` / `.dashboard-asset-grid` CSS classes in `globals.css`. Media query at 1000 px collapses the two-column layout to single-column; 640 px collapses the asset allocation/holdings sub-grid. Added `min-width: 0` to all grid children to prevent CSS grid blowout. Added `flex-wrap: wrap` to every `space-between` flex row (forecast header/footer, card section headers, donut chart legend) so text wraps instead of clipping. |
+| Delete — Bank Accounts | New `bank:delete` IPC channel + `BankingService.delete()` removes the account and all its transactions from MariaDB. `useAccounts` exposes `deleteAccount`. ✕ button added to `AccountCard` (top-right, stops click propagation so it doesn't also navigate to transactions). |
+| Delete — Portfolios | New `portfolio:delete` IPC channel + `PortfolioService.delete()` removes the portfolio and all its `investment_assets`. `usePortfolio` exposes `deletePortfolio`, auto-selects next portfolio if the deleted one was active. ✕ button added to each portfolio card. |
+| Delete — Expense Groups | New `group:delete` IPC channel + `GroupService.delete()` cascade-removes splits → expenses → members → group. `useGroups` exposes `deleteGroup`. ✕ button added inline in the group sidebar list. |
+| Delete — Non-Liquid Assets | New `asset:delete` IPC channel + `AssetService.delete()` removes the row from `non_liquid_assets`. `useAssets` exposes `deleteAsset`. ✕ button added to `AssetCard`. |
+| DB seeded | `seeds/mock-data.sql` run against the MariaDB instance; 17 transactions, 10 categories, 4 bank accounts (3 EUR, 1 USD), 2 portfolios, 3 investment assets, 2 non-liquid assets, 2 goals, 40 merchant mappings. |
+
+**Files changed (backend):** `src/shared/ipc.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/main/services/banking.ts`, `src/main/services/portfolio.ts`, `src/main/services/groups.ts`, `src/main/services/assets.ts`.
+**Files changed (frontend):** `src/renderer/src/globals.css`, `src/renderer/src/pages/Dashboard.tsx`, `src/renderer/src/pages/Accounts.tsx`, `src/renderer/src/pages/Portfolio.tsx`, `src/renderer/src/pages/Groups.tsx`, `src/renderer/src/pages/Assets.tsx`, `src/renderer/src/components/domain/AccountCard.tsx`, `src/renderer/src/hooks/useAccounts.ts`, `src/renderer/src/hooks/usePortfolio.ts`, `src/renderer/src/hooks/useGroups.ts`, `src/renderer/src/hooks/useAssets.ts`.
+
+---
+
+## Earlier Changes (session — 2026-05-26, evening)
 
 ### Single-file-per-service architecture; all user-data domains persist
 
@@ -96,28 +115,31 @@ The core application shell and all foundational infrastructure are complete. The
 
 | UC | Name | Status | Backend | UI |
 |---|---|---|---|---|
-| UC1 | Group Expense Splitting | **Complete** | MariaDB (real) | Complete |
-| UC2 | Investment Portfolios | Stub | Mock service | Stub page |
+| UC1 | Group Expense Splitting | **Complete** | MariaDB (real) | Complete + delete group |
+| UC2 | Investment Portfolios | Partial | MariaDB (real) | Connect + delete portfolio; real price data TBD |
 | UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
-| UC4 | Non-Liquid Assets | Stub | Mock service | Stub page |
-| UC5 | Expense Reduction Goals | Stub | Mock service | Stub page |
-| UC6 | Support / Help Center | Stub | Mock service | Form UI exists |
+| UC4 | Non-Liquid Assets | Partial | MariaDB (real) | Add + delete asset; price comparison synthetic |
+| UC5 | Expense Reduction Goals | Partial | MariaDB (real) | Create + delete goal; spending threshold vs real tx TBD |
+| UC6 | Support / Help Center | Stub | MariaDB (real) | Form submits to DB; no routing to external backend |
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
-| UC8 | Financial Profile / Dashboard | Partial | Mock forecast + real banking | Layout complete, some real data |
-| UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard complete |
+| UC8 | Financial Profile / Dashboard | Partial | Real banking + multi-currency display | Responsive layout; forecast still mock |
+| UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
 | UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
-| UC11 | Financial Obligation Planning | Stub | Mock service | Stub page |
+| UC11 | Financial Obligation Planning | Stub | MariaDB (real) | Stub page |
 | UC12 | Export Financial Report | **Complete** | PDF + CSV export service | Export page complete |
 
 ---
 
 ## What Is Fully Real (persists, survives restart)
 
-- Bank accounts — stored in MariaDB
-- Transactions — generated deterministically and stored in MariaDB
+- Bank accounts — stored in MariaDB (create + delete)
+- Transactions — stored in MariaDB; deleted with their parent account
 - Transaction categories and merchant mappings — stored in MariaDB
 - News preferences (saved tags) — stored in memory for now (table exists in MariaDB but not yet wired)
-- Groups, members, expenses, and splits — stored in MariaDB
+- Groups, members, expenses, and splits — stored in MariaDB (create + delete, cascade)
+- Portfolios and investment assets — stored in MariaDB (create + delete, cascade)
+- Non-liquid assets — stored in MariaDB (add + delete)
+- Goals (savings + expense) — stored in MariaDB (create + delete)
 
 All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
 
