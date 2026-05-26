@@ -1,9 +1,14 @@
 import { useEffect } from 'react'
 import { usePortfolioStore } from '../stores/portfolioStore'
+import type { ConnectPortfolioInput } from '@shared/schema'
 
 export function usePortfolio() {
-  const { portfolios, setPortfolios, assets, setAssets, selectedPortfolioId, selectPortfolio, isLoading, setLoading } =
-    usePortfolioStore()
+  const {
+    portfolios, setPortfolios, addPortfolio,
+    assets, setAssets,
+    selectedPortfolioId, selectPortfolio,
+    isLoading, setLoading,
+  } = usePortfolioStore()
 
   useEffect(() => {
     setLoading(true)
@@ -18,5 +23,15 @@ export function usePortfolio() {
     setAssets(a)
   }
 
-  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets }
+  const connect = async (input: ConnectPortfolioInput): Promise<void> => {
+    const portfolio = await window.api['portfolio:connect'](input)
+    addPortfolio(portfolio)
+  }
+
+  const connectWallet = async (address: string, chain: string): Promise<void> => {
+    const portfolio = await window.api['portfolio:connectWallet'](address, chain)
+    addPortfolio(portfolio)
+  }
+
+  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet }
 }
