@@ -5,6 +5,7 @@ export interface GoalsService {
   list(): Promise<Goal[]>
   delete(goalId: string): Promise<void>
   getSavingsPlan(goalId: string): Promise<SavingsGoal | null>
+  getSpending(goalId: string): Promise<number>
 }
 
 export class MockGoalsService implements GoalsService {
@@ -24,7 +25,19 @@ export class MockGoalsService implements GoalsService {
       limitAmount: 400,
       period:      'monthly',
     },
+    {
+      type:        'expense',
+      id:          'goal3',
+      name:        'Dining Out',
+      limitAmount: 200,
+      period:      'monthly',
+    },
   ]
+
+  private spending: Record<string, number> = {
+    goal2: 280,
+    goal3: 215,
+  }
 
   async create(input: CreateGoalInput): Promise<Goal> {
     const base = { id: `goal${Date.now()}` }
@@ -40,6 +53,10 @@ export class MockGoalsService implements GoalsService {
 
   async delete(goalId: string): Promise<void> {
     this.goals = this.goals.filter((g) => g.id !== goalId)
+  }
+
+  async getSpending(goalId: string): Promise<number> {
+    return this.spending[goalId] ?? 0
   }
 
   async getSavingsPlan(goalId: string): Promise<SavingsGoal | null> {

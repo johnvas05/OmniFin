@@ -30,6 +30,7 @@ import { MockLiquidityService } from './services/liquidity'
 import { MockPriceCheckService } from './services/priceCheck'
 import { MockAssetService }     from './services/assets'
 import { MockSupportService }   from './services/support'
+import { ReportExportService }  from './services/export'
 
 dotenv.config()
 
@@ -122,18 +123,23 @@ app.whenReady().then(() => {
     console.log('[services] agent     =', env.anthropicApiKey   ? 'REAL' : 'mock')
   }
 
+  const portfolio  = new MockPortfolioService()
+  const goals      = new MockGoalsService()
+  const assets     = new MockAssetService()
+
   registerAllHandlers({
     banking,
-    portfolio:  new MockPortfolioService(),
+    portfolio,
     groups:     new MockGroupService(),
     agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
     news:       new MockNewsService(),
     categories: new DatabaseCategoryService(),
-    goals:      new MockGoalsService(),
+    goals,
     liquidity:  new MockLiquidityService(new MockBankingService()),
     priceCheck: new MockPriceCheckService(),
-    assets:     new MockAssetService(),
+    assets,
     support:    new MockSupportService(),
+    export:     new ReportExportService(banking, portfolio, assets, goals),
   })
 
   createWindow()

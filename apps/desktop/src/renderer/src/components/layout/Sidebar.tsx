@@ -10,6 +10,7 @@ import {
   Newspaper,
   Sparkles,
   LifeBuoy,
+  FileDown,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -23,6 +24,7 @@ const links: { to: string; label: string; Icon: LucideIcon }[] = [
   { to: '/goals',        label: 'Goals',          Icon: Target          },
   { to: '/news',         label: 'Market News',    Icon: Newspaper       },
   { to: '/agent',        label: 'AI Agent',       Icon: Sparkles        },
+  { to: '/export',       label: 'Export Report',  Icon: FileDown        },
   { to: '/support',      label: 'Help Center',    Icon: LifeBuoy        },
 ]
 

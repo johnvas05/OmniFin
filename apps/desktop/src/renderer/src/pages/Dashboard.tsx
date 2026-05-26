@@ -1,55 +1,112 @@
 import { useNavigate } from 'react-router-dom'
 import { useAccounts } from '../hooks/useAccounts'
 import { useAccountStore } from '../stores/accountStore'
+import { useDashboard } from '../hooks/useDashboard'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import Spinner from '../components/ui/Spinner'
+import type { ForecastPoint, Portfolio, Asset, Goal, NewsArticle } from '@shared/schema'
 
-// ── Liquidity forecast bar chart ──────────────────────────────────────────────
-const FORECAST_BARS = [38, 52, 45, 60, 55, 70, 65, 80, 72, 85, 78, 90]
+const fmt = (n: number, currency = 'EUR') =>
+  new Intl.NumberFormat('el-GR', { style: 'currency', currency }).format(n)
 
-function ForecastChart() {
+// ── Liquidity Forecast chart ──────────────────────────────────────────────────
+function ForecastChart({
+  points,
+  period,
+  onPeriod,
+}: {
+  points:   ForecastPoint[]
+  period:   '1w' | '1m' | '1y'
+  onPeriod: (p: '1w' | '1m' | '1y') => void
+}) {
+  if (points.length === 0) {
+    return (
+      <div style={{ height: 80, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Spinner size={18} />
+      </div>
+    )
+  }
+
+  const balances   = points.map((p) => p.balance)
+  const maxB       = Math.max(...balances)
+  const minB       = Math.min(...balances)
+  const range      = maxB - minB || 1
+  const lastPoint  = points[points.length - 1]!
+  const firstPoint = points[0]!
+  const delta      = lastPoint.balance - firstPoint.balance
+  const isUp       = delta >= 0
+
   return (
     <div>
-      <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '0.6rem' }}>
-        Liquidity Forecast (12 Months)
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+          Liquidity Forecast
+        </div>
+        <div style={{ display: 'flex', gap: '0.25rem' }}>
+          {(['1w', '1m', '1y'] as const).map((p) => (
+            <button
+              key={p}
+              onClick={() => onPeriod(p)}
+              style={{
+                padding: '0.15rem 0.5rem', fontSize: '0.65rem', fontWeight: 600,
+                borderRadius: '0.25rem', border: '1px solid var(--color-border)',
+                background: period === p ? 'var(--color-accent)' : 'transparent',
+                color:      period === p ? '#0f1117' : 'var(--color-muted)',
+                cursor: 'pointer', fontFamily: 'inherit',
+              }}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '64px' }}>
-        {FORECAST_BARS.map((h, i) => (
-          <div key={i} style={{ flex: 1 }}>
-            <div style={{
-              width: '100%',
-              height: `${h}%`,
-              background: i < 6 ? 'var(--color-accent)' : 'rgba(0,200,150,0.35)',
-              borderRadius: '3px 3px 0 0',
-              minHeight: '6px',
-            }} />
-          </div>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: '64px' }}>
+        {points.map((pt, i) => {
+          const h = Math.max(((pt.balance - minB) / range) * 100, 4)
+          const past = i < points.length * 0.5
+          return (
+            <div key={i} style={{ flex: 1 }}>
+              <div style={{
+                width: '100%', height: `${h}%`,
+                background: past ? 'var(--color-accent)' : 'rgba(0,200,150,0.35)',
+                borderRadius: '2px 2px 0 0', minHeight: '4px',
+              }} />
+            </div>
+          )
+        })}
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.3rem' }}>
         <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)' }}>Now</span>
-        <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)' }}>Projected balance: €XX,XXX</span>
+        <span style={{ fontSize: '0.65rem', color: isUp ? 'var(--color-positive)' : 'var(--color-negative)', fontWeight: 600 }}>
+          {isUp ? '▲' : '▼'} {fmt(Math.abs(delta))} projected · End: {fmt(lastPoint.balance)}
+        </span>
       </div>
     </div>
   )
 }
 
-// ── Asset allocation donut ────────────────────────────────────────────────────
-const ALLOCATION = [
-  { label: 'Stocks',      pct: 55, color: 'var(--color-accent)' },
-  { label: 'Real Estate', pct: 25, color: '#6366f1'             },
-  { label: 'Crypto',      pct: 15, color: '#f59e0b'             },
-  { label: 'Cash',        pct:  5, color: 'var(--color-muted)'  },
-]
+// ── Asset Allocation donut ────────────────────────────────────────────────────
+const PALETTE = ['var(--color-accent)', '#6366f1', '#f59e0b', '#ec4899', 'var(--color-muted)']
 
-function DonutChart() {
+function DonutChart({ portfolios }: { portfolios: Portfolio[] }) {
+  const total = portfolios.reduce((s, p) => s + p.totalValue, 0)
+
+  if (portfolios.length === 0) {
+    return (
+      <div style={{ color: 'var(--color-muted)', fontSize: '0.8rem', textAlign: 'center', padding: '1rem 0' }}>
+        No portfolios connected
+      </div>
+    )
+  }
+
   let cumulative = 0
-  const segments = ALLOCATION.map((a) => {
-    const start = cumulative
-    cumulative += a.pct
-    return `${a.color} ${start}% ${cumulative}%`
+  const segments = portfolios.map((p, i) => {
+    const pct  = total > 0 ? (p.totalValue / total) * 100 : 100 / portfolios.length
+    const from = cumulative
+    cumulative += pct
+    return `${PALETTE[i % PALETTE.length]} ${from}% ${cumulative}%`
   })
 
   return (
@@ -63,15 +120,19 @@ function DonutChart() {
           background: 'var(--color-surface)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}>
-          <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--color-muted)' }}>Total</span>
+          <span style={{ fontSize: '0.55rem', fontWeight: 700, color: 'var(--color-muted)', textAlign: 'center', lineHeight: 1.2 }}>
+            {fmt(total)}
+          </span>
         </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-        {ALLOCATION.map((a) => (
-          <div key={a.label} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem' }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: a.color, flexShrink: 0 }} />
-            <span style={{ color: 'var(--color-muted)' }}>{a.label}</span>
-            <span style={{ fontWeight: 600, color: 'var(--color-text)', marginLeft: 'auto', paddingLeft: '0.5rem' }}>{a.pct}%</span>
+        {portfolios.map((p, i) => (
+          <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem' }}>
+            <div style={{ width: 8, height: 8, borderRadius: '50%', background: PALETTE[i % PALETTE.length], flexShrink: 0 }} />
+            <span style={{ color: 'var(--color-muted)' }}>{p.platform}</span>
+            <span style={{ fontWeight: 600, color: 'var(--color-text)', marginLeft: 'auto', paddingLeft: '0.5rem' }}>
+              {total > 0 ? `${Math.round((p.totalValue / total) * 100)}%` : '—'}
+            </span>
           </div>
         ))}
       </div>
@@ -79,108 +140,166 @@ function DonutChart() {
   )
 }
 
-// ── Top performers ────────────────────────────────────────────────────────────
-const TOP_PERFORMERS = [
-  { ticker: 'NVDA', name: 'NVIDIA Corp', sub: 'Tech & AI',    price: '$942.10',    change: '+12.4%', up: true  },
-  { ticker: 'BTC',  name: 'Bitcoin',     sub: 'Crypto',        price: '$68,240.00', change: '+8.2%',  up: true  },
-  { ticker: 'AAPL', name: 'Apple Inc.',  sub: 'Consumer Tech', price: '$189.45',    change: '-0.8%',  up: false },
-]
+// ── Top Performers ────────────────────────────────────────────────────────────
+function TopPerformers({ assets }: { assets: Asset[] }) {
+  const sorted = [...assets]
+    .sort((a, b) => b.currentPrice * b.quantity - a.currentPrice * a.quantity)
+    .slice(0, 4)
 
-function TopPerformers() {
+  if (sorted.length === 0) {
+    return (
+      <div style={{ color: 'var(--color-muted)', fontSize: '0.8rem', textAlign: 'center', padding: '1rem 0' }}>
+        No assets yet — connect a portfolio
+      </div>
+    )
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-      {TOP_PERFORMERS.map((p) => (
-        <div key={p.ticker} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--color-border)' }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: '6px',
-            background: 'var(--color-bg)', border: '1px solid var(--color-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '0.6rem', fontWeight: 700, color: 'var(--color-accent)', flexShrink: 0,
-          }}>
-            {p.ticker}
+      {sorted.map((a) => {
+        const value = a.currentPrice * a.quantity
+        return (
+          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--color-border)' }}>
+            <div style={{
+              width: 32, height: 32, borderRadius: '6px',
+              background: 'var(--color-bg)', border: '1px solid var(--color-border)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '0.55rem', fontWeight: 700, color: 'var(--color-accent)', flexShrink: 0,
+              letterSpacing: '-0.3px',
+            }}>
+              {a.symbol.slice(0, 4)}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {a.name}
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+                {a.assetType} · ×{a.quantity}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                {fmt(a.currentPrice)}
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--color-accent)' }}>
+                {fmt(value)}
+              </div>
+            </div>
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text)' }}>{p.name}</div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{p.sub}</div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text)' }}>{p.price}</div>
-            <div style={{ fontSize: '0.72rem', fontWeight: 600, color: p.up ? 'var(--color-positive)' : 'var(--color-negative)' }}>{p.change}</div>
-          </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
 
-// ── Financial goals ───────────────────────────────────────────────────────────
-const GOALS = [
-  { name: 'Eating Out',   pct: 80, sub: '$820 of $400/month limit', over: true  },
-  { name: 'New Car Fund', pct: 45, sub: '$6,504 of $500K toward',   over: false },
-]
-
-function GoalBar({ goal }: { goal: typeof GOALS[0] }) {
+// ── Goal progress bar ─────────────────────────────────────────────────────────
+function GoalBar({ goal }: { goal: Goal }) {
+  if (goal.type === 'savings') {
+    const pct  = Math.round(Math.min((goal.currentAmount / goal.targetAmount) * 100, 100))
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+          <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>{goal.name}</span>
+          <span style={{ fontWeight: 700, color: 'var(--color-accent)' }}>{pct}%</span>
+        </div>
+        <div style={{ height: 6, borderRadius: 9999, background: 'var(--color-border)', overflow: 'hidden' }}>
+          <div style={{ height: '100%', width: `${pct}%`, borderRadius: 9999, background: 'var(--color-accent)', transition: 'width 0.4s' }} />
+        </div>
+        <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+          {fmt(goal.currentAmount)} of {fmt(goal.targetAmount)} target
+        </div>
+      </div>
+    )
+  }
+  // expense goal
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
         <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>{goal.name}</span>
-        <span style={{ fontWeight: 700, color: goal.over ? 'var(--color-negative)' : 'var(--color-accent)' }}>{goal.pct}%</span>
+        <Badge variant="neutral" style={{ fontSize: '0.6rem' }}>{goal.period}</Badge>
       </div>
-      <div style={{ height: 6, borderRadius: 9999, background: 'var(--color-border)', overflow: 'hidden' }}>
-        <div style={{
-          height: '100%', width: `${Math.min(goal.pct, 100)}%`, borderRadius: 9999,
-          background: goal.over ? 'var(--color-negative)' : 'var(--color-accent)',
-          transition: 'width 0.4s',
-        }} />
+      <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+        Budget: {fmt(goal.limitAmount)} / {goal.period}
       </div>
-      <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{goal.sub}</div>
     </div>
   )
 }
 
-// ── News items ────────────────────────────────────────────────────────────────
-const NEWS_ITEMS = [
-  { tag: 'STOCK MARKET', title: 'Tech Stocks Rise Amid New AI Regulation Rumors', reason: 'Based on your NVDA holdings' },
-  { tag: 'CRYPTO NEWS',  title: 'Bitcoin ETF Inflows Hit Record High for Q2',     reason: 'Relevant to your BTC status'  },
-]
+// ── News snippet ──────────────────────────────────────────────────────────────
+function NewsSnippet({ article }: { article: NewsArticle }) {
+  const timeAgo = (() => {
+    const diffMs = Date.now() - article.publishedAt.getTime()
+    const h = Math.floor(diffMs / 3_600_000)
+    return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`
+  })()
 
-// ── Dashboard ──────────────────────────────────────────────────────────────────
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', paddingBottom: '0.6rem', borderBottom: '1px solid var(--color-border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        <span style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+          {article.tags[0] ?? 'NEWS'}
+        </span>
+        <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)' }}>{timeAgo}</span>
+      </div>
+      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1.35 }}>
+        {article.title}
+      </span>
+      <span style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{article.source}</span>
+    </div>
+  )
+}
+
+// ── Dashboard page ────────────────────────────────────────────────────────────
 export default function Dashboard(): React.JSX.Element {
   const navigate = useNavigate()
-  const { isLoading } = useAccounts()
+  const { isLoading: accsLoading } = useAccounts()
   const { accounts, totalBalance } = useAccountStore()
 
-  const formatCurrency = (n: number, currency = 'EUR') =>
-    new Intl.NumberFormat('el-GR', { style: 'currency', currency }).format(n)
+  const {
+    forecastPoints,
+    netWorth,
+    portfolios,
+    allAssets,
+    goals,
+    newsArticles,
+    isLoading: dashLoading,
+    forecastPeriod,
+    setForecastPeriod,
+  } = useDashboard()
+
+  const isLoading = accsLoading || dashLoading
 
   if (isLoading) {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={32} /></div>
   }
 
+  const displayNetWorth = netWorth > 0 ? netWorth : totalBalance
+
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '1.5rem', alignItems: 'start' }}>
 
-      {/* ── LEFT COLUMN ──────────────────────────────────────────────────────── */}
+      {/* ── LEFT COLUMN ──────────────────────────────────────────────── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
 
-        {/* ── Net Worth + Forecast ──────────────────────────────────────── */}
+        {/* Net Worth + Forecast */}
         <Card>
           <div style={{ marginBottom: '1rem' }}>
             <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
               Total Net Worth
             </div>
             <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', marginBottom: '0.4rem' }}>
-              {formatCurrency(totalBalance)}
+              {fmt(displayNetWorth)}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--color-positive)', fontWeight: 600 }}>▲ +4.2%</span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>vs last month</span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-positive)', fontWeight: 600 }}>
+                ● {accounts.length} account{accounts.length !== 1 ? 's' : ''} · {portfolios.length} portfolio{portfolios.length !== 1 ? 's' : ''}
+              </span>
             </div>
           </div>
-          <ForecastChart />
+          <ForecastChart points={forecastPoints} period={forecastPeriod} onPeriod={setForecastPeriod} />
         </Card>
 
-        {/* ── Accounts & Wallets ────────────────────────────────────────── */}
+        {/* Accounts strip */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>Accounts &amp; Wallets</h2>
@@ -198,28 +317,38 @@ export default function Dashboard(): React.JSX.Element {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text)' }}>{acc.label ?? acc.bankName}</span>
-                  <Badge variant="positive" style={{ fontSize: '0.6rem' }}>✓ synced</Badge>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                    {acc.label ?? acc.bankName}
+                  </span>
+                  <Badge variant="positive" style={{ fontSize: '0.6rem' }}>✓</Badge>
                 </div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>
-                  {acc.iban.slice(-4).padStart(acc.iban.length, '•').slice(-8)}
+                  {acc.iban.slice(-4).padStart(8, '•')}
                 </div>
                 <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-accent)' }}>
-                  {formatCurrency(acc.balance, acc.currency)}
+                  {fmt(acc.balance, acc.currency)}
                 </div>
               </div>
             ))}
 
-            {/* Wallet card — wired up by the Portfolio team (UC2) */}
-            <div style={{
-              background: 'var(--color-surface)', border: '1px dashed var(--color-border)',
-              borderRadius: '0.625rem', padding: '1rem', minWidth: 160, flexShrink: 0,
-              display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: 0.7,
-            }}>
-              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text)' }}>Metamask</span>
-              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>0x4f…3a9c</div>
-              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text)' }}>14.82 ETH</div>
-            </div>
+            {/* Portfolio wallets */}
+            {portfolios.filter((p) => p.type === 'crypto').map((p) => (
+              <div
+                key={p.id}
+                onClick={() => navigate('/portfolio')}
+                style={{
+                  background: 'var(--color-surface)', border: '1px dashed var(--color-border)',
+                  borderRadius: '0.625rem', padding: '1rem', minWidth: 160, flexShrink: 0,
+                  cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0.5rem',
+                }}
+              >
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text)' }}>{p.name}</span>
+                <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{p.platform}</div>
+                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                  {fmt(p.totalValue, p.currency)}
+                </div>
+              </div>
+            ))}
 
             <div
               onClick={() => navigate('/accounts')}
@@ -236,38 +365,46 @@ export default function Dashboard(): React.JSX.Element {
           </div>
         </div>
 
-        {/* ── Asset Allocation + Top Performers ────────────────────────── */}
+        {/* Asset Allocation + Top Performers */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
           <Card>
-            <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '1rem' }}>Asset Allocation</h3>
-            <DonutChart />
-            <div style={{ marginTop: '0.75rem', fontSize: '0.72rem', color: 'var(--color-muted)', textAlign: 'center' }}>
-              Total: <strong style={{ color: 'var(--color-text)' }}>$1.4M</strong>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+              <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Asset Allocation</h3>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
             </div>
+            <DonutChart portfolios={portfolios} />
+            {portfolios.length > 0 && (
+              <div style={{ marginTop: '0.75rem', fontSize: '0.72rem', color: 'var(--color-muted)', textAlign: 'center' }}>
+                Total: <strong style={{ color: 'var(--color-text)' }}>{fmt(portfolios.reduce((s, p) => s + p.totalValue, 0))}</strong>
+              </div>
+            )}
           </Card>
 
           <Card>
-            <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '0.75rem' }}>Top Performers</h3>
-            <TopPerformers />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Holdings</h3>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
+            </div>
+            <TopPerformers assets={allAssets} />
           </Card>
         </div>
 
       </div>
 
-      {/* ── RIGHT SIDEBAR ─────────────────────────────────────────────────────── */}
+      {/* ── RIGHT SIDEBAR ─────────────────────────────────────────────── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
 
-        {/* ── AI Widget ────────────────────────────────────────────────── */}
+        {/* AI Widget */}
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <span style={{ fontSize: '1rem' }}>✦</span>
             <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-text)' }}>OmniFin AI</span>
           </div>
           <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginBottom: '0.75rem', lineHeight: 1.5, fontStyle: 'italic' }}>
-            "Your crypto exposure has increased by 12% this week. Would you like to see a risk assessment?"
+            "Ask me anything about your finances — I can add expenses, set goals, or give you a risk assessment."
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.75rem' }}>
-            {['Add $30 gym sub', 'Show my crypto risk', 'Project year-end tax'].map((q) => (
+            {['Add €30 gym subscription', 'Show my portfolio risk', 'Project year-end savings'].map((q) => (
               <button
                 key={q}
                 onClick={() => navigate('/agent')}
@@ -287,52 +424,45 @@ export default function Dashboard(): React.JSX.Element {
           </Button>
         </Card>
 
-        {/* ── Financial Goals ───────────────────────────────────────────── */}
+        {/* Financial Goals */}
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Financial Goals</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/goals')}>View →</Button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {GOALS.map((g) => <GoalBar key={g.name} goal={g} />)}
+            {goals.length === 0
+              ? <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>No goals set yet</span>
+              : goals.slice(0, 3).map((g) => <GoalBar key={g.id} goal={g} />)
+            }
           </div>
         </Card>
 
-        {/* ── Group Expense ─────────────────────────────────────────────── */}
+        {/* Export Report shortcut */}
         <Card>
-          <div style={{ marginBottom: '0.6rem' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--color-text)' }}>Apartment Rent 2024</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)' }}>3 members active</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem' }}>
+            <span style={{ fontSize: '1rem' }}>📄</span>
+            <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--color-text)' }}>Financial Report</span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
-              <span style={{ color: 'var(--color-muted)' }}>You are owed</span>
-              <span style={{ fontWeight: 700, color: 'var(--color-positive)' }}>+$124.50</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
-              <span style={{ color: 'var(--color-muted)' }}>Due this week</span>
-              <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>$1,200.00</span>
-            </div>
-          </div>
-          <Button variant="secondary" size="sm" style={{ width: '100%' }} onClick={() => navigate('/groups')}>
-            View Group →
+          <p style={{ fontSize: '0.78rem', color: 'var(--color-muted)', marginBottom: '0.75rem', lineHeight: 1.5 }}>
+            Export your complete financial profile as a PDF or CSV report.
+          </p>
+          <Button variant="secondary" size="sm" style={{ width: '100%' }} onClick={() => navigate('/export')}>
+            Export Report →
           </Button>
         </Card>
 
-        {/* ── News ─────────────────────────────────────────────────────── */}
+        {/* Latest News */}
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Latest For You</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/news')}>View →</Button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {NEWS_ITEMS.map((n) => (
-              <div key={n.title} style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', paddingBottom: '0.6rem', borderBottom: '1px solid var(--color-border)' }}>
-                <span style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{n.tag}</span>
-                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text)', lineHeight: 1.35 }}>{n.title}</span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--color-muted)', fontStyle: 'italic' }}>{n.reason}</span>
-              </div>
-            ))}
+            {newsArticles.length === 0
+              ? <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>No news available</span>
+              : newsArticles.slice(0, 2).map((a) => <NewsSnippet key={a.id} article={a} />)
+            }
           </div>
         </Card>
 

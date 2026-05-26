@@ -45,6 +45,7 @@ const api = {
   'goal:create':             ipc('goal:create'),
   'goal:list':               ipc('goal:list'),
   'goal:delete':             ipc('goal:delete'),
+  'goal:spending':           ipc('goal:spending'),
   'goal:savingsPlan':        ipc('goal:savingsPlan'),
 
   // ── Categories ────────────────────────────────────────────────────────
@@ -59,6 +60,9 @@ const api = {
   // ── Forecasting ───────────────────────────────────────────────────────
   'forecast:liquidity':      ipc('forecast:liquidity'),
   'forecast:netWorth':       ipc('forecast:netWorth'),
+
+  // ── Export ────────────────────────────────────────────────────────────
+  'export:generate':         ipc('export:generate'),
 }
 
 if (process.contextIsolated) {

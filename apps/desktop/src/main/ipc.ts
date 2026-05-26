@@ -11,6 +11,7 @@ import type { LiquidityService } from './services/liquidity'
 import type { PriceCheckService } from './services/priceCheck'
 import type { AssetService } from './services/assets'
 import type { SupportService } from './services/support'
+import type { ExportService } from './services/export'
 
 // Type-safe IPC handler wrapper
 function handle<K extends keyof IpcAPI>(
@@ -34,6 +35,7 @@ export interface ServiceDependencies {
   priceCheck: PriceCheckService
   assets:     AssetService
   support:    SupportService
+  export:     ExportService
 }
 
 export function registerAllHandlers(deps: ServiceDependencies): void {
@@ -45,17 +47,17 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('bank:totalBalance', ()           => deps.banking.getTotalBalance())
 
   // ── Portfolios ────────────────────────────────────────────────────────────
-  handle('portfolio:list',          ()              => deps.portfolio.list())
-  handle('portfolio:connect',       (data)          => deps.portfolio.connect(data))
-  handle('portfolio:assets',        (portfolioId)   => deps.portfolio.getAssets(portfolioId as string))
+  handle('portfolio:list',          ()               => deps.portfolio.list())
+  handle('portfolio:connect',       (data)           => deps.portfolio.connect(data))
+  handle('portfolio:assets',        (portfolioId)    => deps.portfolio.getAssets(portfolioId as string))
   handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
 
   // ── Groups ────────────────────────────────────────────────────────────────
-  handle('group:create',          (data)                           => deps.groups.create(data))
-  handle('group:list',            ()                               => deps.groups.list())
-  handle('group:addMember',       (groupId, name, isDummy)        => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
-  handle('group:addExpense',      (data)                           => deps.groups.addExpense(data))
-  handle('group:balances',        (groupId)                        => deps.groups.getBalances(groupId as string))
+  handle('group:create',          (data)                              => deps.groups.create(data))
+  handle('group:list',            ()                                  => deps.groups.list())
+  handle('group:addMember',       (groupId, name, isDummy)            => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
+  handle('group:addExpense',      (data)                              => deps.groups.addExpense(data))
+  handle('group:balances',        (groupId)                           => deps.groups.getBalances(groupId as string))
   handle('group:linkTransaction', (groupId, transactionId, memberIds) =>
     deps.groups.linkTransaction(groupId as string, transactionId as string, memberIds as string[])
   )
@@ -78,13 +80,14 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('goal:create',      (data)   => deps.goals.create(data))
   handle('goal:list',        ()       => deps.goals.list())
   handle('goal:delete',      (goalId) => deps.goals.delete(goalId as string))
+  handle('goal:spending',    (goalId) => deps.goals.getSpending(goalId as string))
   handle('goal:savingsPlan', (goalId) => deps.goals.getSavingsPlan(goalId as string))
 
   // ── Categories ────────────────────────────────────────────────────────────
-  handle('category:list',         ()                         => deps.categories.list())
-  handle('category:assign',       (data)                     => deps.categories.assign(data))
-  handle('category:create',       (data)                     => deps.categories.create(data))
-  handle('category:bulkReassign', (merchant, categoryId)     => deps.categories.bulkReassign(merchant as string, categoryId as string))
+  handle('category:list',         ()                     => deps.categories.list())
+  handle('category:assign',       (data)                 => deps.categories.assign(data))
+  handle('category:create',       (data)                 => deps.categories.create(data))
+  handle('category:bulkReassign', (merchant, categoryId) => deps.categories.bulkReassign(merchant as string, categoryId as string))
 
   // ── Support ───────────────────────────────────────────────────────────────
   handle('support:submit', (data) => deps.support.submit(data))
@@ -92,4 +95,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Forecasting ───────────────────────────────────────────────────────────
   handle('forecast:liquidity', (period) => deps.liquidity.forecast(period as '1w' | '1m' | '1y'))
   handle('forecast:netWorth',  ()       => deps.liquidity.getNetWorth())
+
+  // ── Export ────────────────────────────────────────────────────────────────
+  handle('export:generate', (options) => deps.export.generate(options))
 }
