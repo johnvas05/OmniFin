@@ -1,0 +1,22 @@
+services:
+  mariadb:
+    image: mariadb:11
+    container_name: omnifin-mariadb
+    restart: unless-stopped
+    ports:
+      - "${DB_PORT:-3310}:3306"
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpw}
+      MARIADB_DATABASE:      ${DB_NAME:-omnifin}
+      MARIADB_USER:          ${DB_USER:-omnifin}
+      MARIADB_PASSWORD:      ${DB_PASS:-omnifin}
+    volumes:
+      - omnifin-mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  omnifin-mariadb-data:
