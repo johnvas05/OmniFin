@@ -1,4 +1,9 @@
+import { eq } from 'drizzle-orm'
 import { isAddress } from 'viem'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { portfolios, investmentAssets } from '../../shared/schema/portfolio'
+import { deWallets } from '../../shared/schema/wallet'
 import type { Portfolio, Asset, ConnectPortfolioInput } from '../../shared/schema'
 
 export interface PortfolioService {
@@ -8,42 +13,82 @@ export interface PortfolioService {
   connectWallet(address: string, chain: string): Promise<Portfolio>
 }
 
-export class MockPortfolioService implements PortfolioService {
-  // Seed data lives in apps/desktop/seeds/mock-data.sql — this in-memory mock
-  // starts empty; rewrite as a Database*Service to read from the `portfolios`
-  // and `investment_assets` tables.
-  private portfolios: Portfolio[] = []
-  private assets:     Asset[]     = []
+type PortfolioRow = typeof portfolios.$inferSelect
+type AssetRow     = typeof investmentAssets.$inferSelect
 
-  async list(): Promise<Portfolio[]> { return this.portfolios }
+function toPortfolio(row: PortfolioRow): Portfolio {
+  return {
+    id:         row.id,
+    name:       row.name,
+    platform:   row.platform,
+    type:       row.type,
+    totalValue: row.totalValue,
+    currency:   row.currency,
+  }
+}
+
+function toAsset(row: AssetRow): Asset {
+  return {
+    id:           row.id,
+    portfolioId:  row.portfolioId,
+    symbol:       row.symbol,
+    name:         row.name,
+    quantity:     row.quantity,
+    currentPrice: row.currentPrice,
+    currency:     row.currency,
+    assetType:    row.assetType,
+  }
+}
+
+export class DatabasePortfolioService implements PortfolioService {
+  async list(): Promise<Portfolio[]> {
+    const rows = await db.select().from(portfolios).orderBy(portfolios.createdAt)
+    return rows.map(toPortfolio)
+  }
 
   async getAssets(portfolioId: string): Promise<Asset[]> {
-    return this.assets.filter((a) => a.portfolioId === portfolioId)
+    const rows = await db
+      .select()
+      .from(investmentAssets)
+      .where(eq(investmentAssets.portfolioId, portfolioId))
+    return rows.map(toAsset)
   }
 
   async connect(input: ConnectPortfolioInput): Promise<Portfolio> {
-    const p: Portfolio = {
-      id:         `p${Date.now()}`,
+    const id = createId()
+    await db.insert(portfolios).values({
+      id,
       name:       input.name,
       platform:   input.platform,
       type:       input.type,
       totalValue: 0,
       currency:   'EUR',
-    }
-    this.portfolios.push(p)
-    return p
+    })
+    return { id, name: input.name, platform: input.platform, type: input.type, totalValue: 0, currency: 'EUR' }
   }
 
   async connectWallet(address: string, chain: string): Promise<Portfolio> {
     if (!isAddress(address)) {
       throw new Error(`Invalid EVM wallet address: ${address}`)
     }
-    const masked = `${address.slice(0, 6)}…${address.slice(-4)}`
+    const masked     = `${address.slice(0, 6)}…${address.slice(-4)}`
     const chainLabel = chain.charAt(0).toUpperCase() + chain.slice(1)
-    return this.connect({
+
+    const portfolio = await this.connect({
       name:     `${chainLabel} Wallet (${masked})`,
       platform: 'Web3',
       type:     'crypto',
     })
+
+    await db.insert(deWallets).values({
+      id:          createId(),
+      address,
+      chain,
+      balance:     0,
+      currency:    chain.toLowerCase() === 'bitcoin' ? 'BTC' : 'ETH',
+      portfolioId: portfolio.id,
+    })
+
+    return portfolio
   }
 }

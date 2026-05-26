@@ -1,3 +1,8 @@
+import { eq, sql, desc } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { bankAccounts } from '../../shared/schema/bank'
+import { merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
 
 export interface BankingService {
@@ -8,38 +13,98 @@ export interface BankingService {
   getTotalBalance(): Promise<number>
 }
 
-export class MockBankingService implements BankingService {
-  // Seed data lives in apps/desktop/seeds/mock-data.sql. This in-memory
-  // implementation is only used as the BankingService injected into
-  // MockLiquidityService — for the real DB-backed path see bankingDb.ts.
-  private accounts:     BankAccount[] = []
-  private transactions: Transaction[] = []
+type TxRow = typeof transactions.$inferSelect
 
+function mapRow(row: TxRow): Transaction {
+  return {
+    id:          row.id,
+    accountId:   row.accountId,
+    amount:      row.amount,
+    currency:    row.currency,
+    merchant:    row.merchant,
+    description: row.description ?? undefined,
+    categoryId:  row.categoryId ?? undefined,
+    status:      row.status as 'pending' | 'categorized',
+    date:        row.date,
+  }
+}
+
+// Apply auto-category from merchant_mappings — only to uncategorized pending rows
+async function withAutoCategory(rows: TxRow[]): Promise<Transaction[]> {
+  const mappings = await db.select().from(merchantMappings)
+  const map = new Map(mappings.map((m) => [m.merchantKey, m.categoryId]))
+  return rows.map((row) => {
+    const t = mapRow(row)
+    if (t.status === 'categorized' || t.categoryId) return t
+    const key = t.merchant.toLowerCase().split(' ')[0] ?? ''
+    const categoryId = map.get(key)
+    return categoryId ? { ...t, categoryId, status: 'pending' as const } : t
+  })
+}
+
+// Deterministic small balance drift used by sync() in place of a real bank API.
+// When a real open-banking client lands, replace this with the live fetch.
+function pseudoRandomDelta(accountId: string): number {
+  let h = 0
+  const s = `${accountId}:${Date.now()}`
+  for (let i = 0; i < s.length; i++) h = Math.imul(31, h) + s.charCodeAt(i) | 0
+  const x = Math.sin(Math.abs(h) + 1) * 10000
+  const rand = Math.floor((x - Math.floor(x)) * 200)
+  return (rand - 100) * 0.5
+}
+
+export class DatabaseBankingService implements BankingService {
   async getAccounts(): Promise<BankAccount[]> {
-    return this.accounts
-  }
-
-  async getTransactions(accountId: string): Promise<Transaction[]> {
-    return this.transactions.filter((t) => t.accountId === accountId)
-  }
-
-  async sync(accountId: string): Promise<Transaction[]> {
-    return this.getTransactions(accountId)
+    const rows = await db.select().from(bankAccounts).orderBy(bankAccounts.createdAt)
+    return rows.map((r) => ({
+      id:       r.id,
+      bankName: r.bankName,
+      iban:     r.iban,
+      balance:  r.balance,
+      currency: r.currency,
+      label:    r.label ?? undefined,
+    }))
   }
 
   async connect(input: ConnectBankInput): Promise<BankAccount> {
-    const account: BankAccount = {
-      id:       String(this.accounts.length + 1),
+    const id = createId()
+    await db.insert(bankAccounts).values({
+      id,
       bankName: input.bankName,
       iban:     input.iban,
       balance:  input.initialBalance ?? 0,
       currency: input.currency ?? 'EUR',
+      label:    input.label ?? null,
+    })
+    return {
+      id,
+      bankName: input.bankName,
+      iban:     input.iban,
+      balance:  input.initialBalance ?? 0,
+      currency: input.currency ?? 'EUR',
+      label:    input.label,
     }
-    this.accounts.push(account)
-    return account
+  }
+
+  async getTransactions(accountId: string): Promise<Transaction[]> {
+    const rows = await db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.accountId, accountId))
+      .orderBy(desc(transactions.date))
+    return withAutoCategory(rows)
+  }
+
+  async sync(accountId: string): Promise<Transaction[]> {
+    await db
+      .update(bankAccounts)
+      .set({ balance: sql`balance + ${pseudoRandomDelta(accountId)}` })
+      .where(eq(bankAccounts.id, accountId))
+    return this.getTransactions(accountId)
   }
 
   async getTotalBalance(): Promise<number> {
-    return this.accounts.reduce((sum, a) => sum + a.balance, 0)
+    const rows = await db.select({ balance: bankAccounts.balance }).from(bankAccounts)
+    return rows.reduce((sum, r) => sum + r.balance, 0)
   }
 }

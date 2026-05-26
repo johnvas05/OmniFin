@@ -24,7 +24,7 @@ async function fetchFavicon(domain: string): Promise<string> {
 import type { IpcAPI } from '../shared/ipc'
 import type { BankingService } from './services/banking'
 import type { PortfolioService } from './services/portfolio'
-import type { GroupService } from './services/groupCalc'
+import type { GroupService } from './services/groups'
 import type { AgentServiceInterface } from './services/agent'
 import type { NewsService } from './services/news'
 import type { CategoryService } from './services/categories'

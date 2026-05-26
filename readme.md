@@ -132,15 +132,12 @@ The DB credentials are **required** — `docker-compose.yml` and the Electron ma
 | `DB_NAME` | **Yes** | Database created on first container start. |
 | `DB_ROOT_PASSWORD` | **Yes** | MariaDB root password (used by the container, not by the app). |
 
-### API keys and feature flags
+### API keys
 
 | Variable | Required | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Optional | Enables the real AI Agent (UC7). Without it, a mock agent is used. |
 | `FINNHUB_API_KEY` | Optional | API key for live news feed (UC3). Without it, the mock feed is used. |
-| `USE_REAL_BANKING` | No | Set to `true` to swap the DB-backed mock for a live open-banking client (UC9). Default: `false` |
-| `USE_REAL_PORTFOLIO` | No | Set to `true` to use a real brokerage API instead of the mock (UC2). Default: `false` |
-| `USE_REAL_NEWS` | No | Set to `true` to use a live news feed instead of the mock (UC3). Default: `false` |
 
 > **⚠️ Important:** Never commit `.env` — it is already in `.gitignore`.
 
@@ -240,9 +237,8 @@ docker exec -i omnifin-mariadb \
 
 What you'll get and what you won't:
 
-- ✅ **Categories, merchant mappings, bank accounts, transactions** are read directly from MariaDB by `DatabaseCategoryService` / `DatabaseBankingService`, so they appear in the UI immediately on next reload.
-- ⚠️ **Portfolios, investment assets, savings/expense goals, non-liquid assets** are written to the matching tables but **not yet read** by any service — `MockPortfolioService`, `MockGoalsService`, and `MockAssetService` are still in-memory. To surface them, swap the mock for a DB-backed implementation (see `docs/HANDOFF.md`).
-- ❌ **News articles** have no DB table — the previously inlined headlines live as a commented reference at the bottom of `seeds/mock-data.sql`.
+- ✅ **Bank accounts, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, non-liquid assets, groups, support tickets** are all read directly from MariaDB by the `Database*Service` in each `src/main/services/<feature>.ts`, so importing the seed populates the matching UI immediately on next reload.
+- ❌ **News articles** have no DB table — they come live from Finnhub when `FINNHUB_API_KEY` is set; the previously-inlined fallback headlines live as a commented reference at the bottom of `seeds/mock-data.sql`.
 
 The script uses `INSERT … ON DUPLICATE KEY UPDATE id=id`, so re-running it is a no-op. To start over: `docker compose down -v && docker compose up -d` (full wipe), then re-import.
 

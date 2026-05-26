@@ -169,21 +169,24 @@ apps/desktop/
 │
 ├── src/
 │   ├── main/                        # ═══ ELECTRON MAIN PROCESS ═══
-│   │   ├── index.ts                 # App entry: window creation, lifecycle
+│   │   ├── index.ts                 # App entry: window creation, lifecycle, service wiring
 │   │   ├── ipc.ts                   # Registers all IPC handlers
-│   │   ├── database.ts              # Drizzle client initialization, migrations
+│   │   ├── database.ts              # mysql2 pool + Drizzle migration runner (the connector)
 │   │   │
-│   │   └── services/                # Business logic & external integrations
-│   │       ├── banking.ts           # BankingService interface
-│   │       ├── banking.mock.ts      # Mock implementation with Greek bank data
-│   │       ├── web3.ts              # viem-based EVM wallet service
-│   │       ├── agent.ts             # AI agent (Claude API calls)
-│   │       ├── news.ts              # News API/RSS fetcher + tag filtering
-│   │       ├── categories.ts        # Transaction auto-categorization logic
-│   │       ├── priceCheck.ts        # Non-liquid asset market comparison
-│   │       ├── groupCalc.ts         # Group expense splitting calculations
-│   │       ├── goals.ts             # Goal tracking & threshold detection
-│   │       └── liquidity.ts         # Liquidity forecasting
+│   │   └── services/                # One file per feature — interface + DatabaseXxxService
+│   │       ├── banking.ts           # BankingService    + DatabaseBankingService    (bank_accounts, transactions)
+│   │       ├── categories.ts        # CategoryService   + DatabaseCategoryService   (categories, merchant_mappings)
+│   │       ├── portfolio.ts         # PortfolioService  + DatabasePortfolioService  (portfolios, investment_assets, de_wallets)
+│   │       ├── goals.ts             # GoalsService      + DatabaseGoalsService      (savings_goals, expense_goals)
+│   │       ├── assets.ts            # AssetService      + DatabaseAssetService      (non_liquid_assets)
+│   │       ├── groups.ts            # GroupService      + DatabaseGroupService + simplifyDebts()
+│   │       ├── support.ts           # SupportService    + DatabaseSupportService    (support_tickets)
+│   │       ├── news.ts              # NewsService       + FinnhubNewsService / MockNewsService fallback
+│   │       ├── agent.ts             # AgentService (Anthropic) / MockAgentService
+│   │       ├── liquidity.ts         # LiquidityService — procedural; reads real balances via DatabaseBankingService
+│   │       ├── priceCheck.ts        # PriceCheckService — procedural (synthetic comparisons)
+│   │       ├── web3.ts              # viem-based EVM address validation helpers
+│   │       └── export.ts            # ReportExportService — PDF/CSV exports
 │   │
 │   ├── preload/                     # ═══ PRELOAD (CONTEXT BRIDGE) ═══
 │   │   └── index.ts                 # Exposes typed API object to renderer
@@ -287,7 +290,7 @@ apps/desktop/
     │   ├── banking.test.ts
     │   ├── agent.test.ts
     │   ├── categories.test.ts
-    │   ├── groupCalc.test.ts
+    │   ├── groups.test.ts
     │   └── goals.test.ts
     │
     ├── logic/                        # Pure business logic tests
@@ -540,36 +543,36 @@ export type CreateCategoryInput = z.infer<typeof CreateCategoryInput>;
 
 ### 6.4 Service Interface Pattern
 
-External integrations follow an interface + implementation pattern for testability and swappability:
+Each domain has one service file in `src/main/services/<feature>.ts` that exports the interface and a single `Database<Feature>Service` class. The class talks to MariaDB through the shared pool exported by `src/main/database.ts`:
 
 ```typescript
 // src/main/services/banking.ts
-import type { BankAccount, Transaction, ConnectBankInput } from '../../shared/schema';
+import { eq } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { bankAccounts } from '../../shared/schema/bank'
+import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
 
-// ── Interface (contract) ──────────────────────
 export interface BankingService {
-  connect(input: ConnectBankInput): Promise<BankAccount>;
-  getAccounts(): Promise<BankAccount[]>;
-  getTransactions(accountId: string): Promise<Transaction[]>;
-  sync(accountId: string): Promise<Transaction[]>;
-  getTotalBalance(): Promise<number>;
+  connect(input: ConnectBankInput): Promise<BankAccount>
+  getAccounts(): Promise<BankAccount[]>
+  getTransactions(accountId: string): Promise<Transaction[]>
+  sync(accountId: string): Promise<Transaction[]>
+  getTotalBalance(): Promise<number>
 }
 
-// ── Mock Implementation (for development) ─────
-export class MockBankingService implements BankingService {
-  async getAccounts(): Promise<BankAccount[]> {
-    return [
-      { id: '1', bankName: 'Eurobank', iban: 'GR16...', balance: 4250.80, currency: 'EUR' },
-      { id: '2', bankName: 'Alpha Bank', iban: 'GR72...', balance: 1890.35, currency: 'EUR' },
-      { id: '3', bankName: 'Piraeus Bank', iban: 'GR55...', balance: 12500.00, currency: 'EUR' },
-    ];
+export class DatabaseBankingService implements BankingService {
+  async connect(input: ConnectBankInput): Promise<BankAccount> {
+    const id = createId()
+    await db.insert(bankAccounts).values({ id, bankName: input.bankName, iban: input.iban, balance: 0, currency: 'EUR' })
+    return { id, bankName: input.bankName, iban: input.iban, balance: 0, currency: 'EUR' }
   }
-  // ... other mock implementations
+  async getAccounts(): Promise<BankAccount[]> { /* db.select().from(bankAccounts) */ }
+  // …getTransactions, sync, getTotalBalance — all hit MariaDB
 }
-
-// ── Future: Real Implementation ───────────────
-// export class TinkBankingService implements BankingService { ... }
 ```
+
+`src/main/index.ts` instantiates each `Database<Feature>Service` once and passes the bundle to `registerAllHandlers` in `src/main/ipc.ts`. To plug in an external source (open-banking, brokerage, etc.) add a sync method that upserts into the same tables — no swap of the class is needed, since the renderer reads from MariaDB either way.
 
 ### 6.5 React Hook Form + Zod Pattern
 
