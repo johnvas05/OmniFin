@@ -91,7 +91,30 @@ export const ForecastPointSchema = z.object({
   label:   z.string().optional(),
 })
 
+// ── Obligations (UC11) ──────────────────────────────────────────────
+export const ObligationSchema = z.object({
+  id:             z.string(),
+  name:           z.string(),
+  amount:         z.number(),
+  dueDate:        z.date(),
+  monthlyAmount:  z.number(),
+  reservedAmount: z.number(),
+  progress:       z.number().min(0).max(100),
+  recurring:      z.boolean(),
+  status:         z.enum(['active', 'completed', 'overdue']),
+})
+
+export const CreateObligationInput = z.object({
+  name:      z.string().min(1),
+  amount:    z.number().positive(),
+  dueDate:   z.string().or(z.date()),
+  recurring: z.boolean().default(false),
+})
+
 export type Goal = z.infer<typeof GoalSchema>
 export type CreateGoalInput = z.infer<typeof CreateGoalInput>
 export type SavingsGoal = z.infer<typeof SavingsPlanSchema>
 export type ForecastPoint = z.infer<typeof ForecastPointSchema>
+export type Obligation = z.infer<typeof ObligationSchema>
+export type CreateObligationInput = z.infer<typeof CreateObligationInput>
+

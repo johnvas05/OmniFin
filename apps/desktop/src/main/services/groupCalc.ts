@@ -1,4 +1,4 @@
-import type { Group, GroupExpense, CreateGroupInput, AddExpenseInput, MemberBalance } from '../../shared/schema'
+import type { Group, GroupExpense, GroupMember, CreateGroupInput, AddExpenseInput, MemberBalance } from '../../shared/schema'
 
 export interface GroupService {
   create(input: CreateGroupInput): Promise<Group>
@@ -6,10 +6,13 @@ export interface GroupService {
   addMember(groupId: string, name: string, isDummy: boolean): Promise<void>
   addExpense(input: AddExpenseInput): Promise<GroupExpense>
   getBalances(groupId: string): Promise<MemberBalance[]>
+  getMembers(groupId: string): Promise<GroupMember[]>
+  getExpenses(groupId: string): Promise<GroupExpense[]>
+  deleteGroup(groupId: string): Promise<void>
   linkTransaction(groupId: string, transactionId: string, memberIds: string[]): Promise<GroupExpense>
 }
 
-interface MemberMeta { id: string; name: string }
+interface MemberMeta { id: string; name: string; isDummy: boolean }
 interface InternalExpense {
   id:            string
   groupId:       string
@@ -23,7 +26,7 @@ interface InternalExpense {
 }
 
 // Greedy debt-simplification: O(n log n), minimises number of transactions.
-function simplifyDebts(
+export function simplifyDebts(
   expenses: InternalExpense[],
   members:  MemberMeta[]
 ): Array<{ from: string; to: string; amount: number }> {
@@ -67,10 +70,97 @@ function simplifyDebts(
   return settlements
 }
 
+// ── Seeded data for development ─────────────────────────────────────────────
+function createSeededData() {
+  const groups: Group[] = [
+    { id: 'g-rent', name: 'Apartment Rent', description: 'Monthly shared rent and utilities' },
+    { id: 'g-trip', name: 'Crete Trip 2025', description: 'Summer holiday expenses' },
+  ]
+
+  const members = new Map<string, MemberMeta[]>([
+    ['g-rent', [
+      { id: 'm-alice', name: 'Alice', isDummy: false },
+      { id: 'm-bob', name: 'Bob', isDummy: false },
+      { id: 'm-carol', name: 'Carol', isDummy: true },
+    ]],
+    ['g-trip', [
+      { id: 'm-alice2', name: 'Alice', isDummy: false },
+      { id: 'm-dimitris', name: 'Dimitris', isDummy: false },
+      { id: 'm-elena', name: 'Elena', isDummy: false },
+    ]],
+  ])
+
+  const expenses = new Map<string, InternalExpense[]>([
+    ['g-rent', [
+      {
+        id: 'e-rent1', groupId: 'g-rent', paidById: 'm-alice',
+        amount: 900, currency: 'EUR', description: 'May rent',
+        date: new Date('2025-05-01'),
+        splits: [
+          { memberId: 'm-alice', amount: 300 },
+          { memberId: 'm-bob', amount: 300 },
+          { memberId: 'm-carol', amount: 300 },
+        ],
+      },
+      {
+        id: 'e-util1', groupId: 'g-rent', paidById: 'm-bob',
+        amount: 120, currency: 'EUR', description: 'Electricity bill',
+        date: new Date('2025-05-10'),
+        splits: [
+          { memberId: 'm-alice', amount: 40 },
+          { memberId: 'm-bob', amount: 40 },
+          { memberId: 'm-carol', amount: 40 },
+        ],
+      },
+    ]],
+    ['g-trip', [
+      {
+        id: 'e-hotel', groupId: 'g-trip', paidById: 'm-dimitris',
+        amount: 450, currency: 'EUR', description: 'Hotel (3 nights)',
+        date: new Date('2025-07-15'),
+        splits: [
+          { memberId: 'm-alice2', amount: 150 },
+          { memberId: 'm-dimitris', amount: 150 },
+          { memberId: 'm-elena', amount: 150 },
+        ],
+      },
+      {
+        id: 'e-dinner', groupId: 'g-trip', paidById: 'm-elena',
+        amount: 90, currency: 'EUR', description: 'Dinner at taverna',
+        date: new Date('2025-07-16'),
+        splits: [
+          { memberId: 'm-alice2', amount: 30 },
+          { memberId: 'm-dimitris', amount: 30 },
+          { memberId: 'm-elena', amount: 30 },
+        ],
+      },
+      {
+        id: 'e-fuel', groupId: 'g-trip', paidById: 'm-alice2',
+        amount: 75, currency: 'EUR', description: 'Gas for rental car',
+        date: new Date('2025-07-17'),
+        splits: [
+          { memberId: 'm-alice2', amount: 25 },
+          { memberId: 'm-dimitris', amount: 25 },
+          { memberId: 'm-elena', amount: 25 },
+        ],
+      },
+    ]],
+  ])
+
+  return { groups, members, expenses }
+}
+
 export class MockGroupService implements GroupService {
-  private groups:   Group[] = []
-  private members:  Map<string, MemberMeta[]>  = new Map()
-  private expenses: Map<string, InternalExpense[]> = new Map()
+  private groups:   Group[]
+  private members:  Map<string, MemberMeta[]>
+  private expenses: Map<string, InternalExpense[]>
+
+  constructor() {
+    const seeded = createSeededData()
+    this.groups   = seeded.groups
+    this.members  = seeded.members
+    this.expenses = seeded.expenses
+  }
 
   async create(input: CreateGroupInput): Promise<Group> {
     const g: Group = { id: `g${Date.now()}`, name: input.name, description: input.description }
@@ -82,10 +172,41 @@ export class MockGroupService implements GroupService {
 
   async list(): Promise<Group[]> { return this.groups }
 
-  async addMember(groupId: string, name: string, _isDummy: boolean): Promise<void> {
+  async addMember(groupId: string, name: string, isDummy: boolean): Promise<void> {
     const list = this.members.get(groupId) ?? []
-    list.push({ id: `m${Date.now()}`, name })
+    list.push({ id: `m${Date.now()}`, name, isDummy })
     this.members.set(groupId, list)
+  }
+
+  async getMembers(groupId: string): Promise<GroupMember[]> {
+    const list = this.members.get(groupId) ?? []
+    return list.map((m) => ({
+      id:      m.id,
+      groupId,
+      name:    m.name,
+      userId:  null,
+      isDummy: m.isDummy,
+    }))
+  }
+
+  async getExpenses(groupId: string): Promise<GroupExpense[]> {
+    const list = this.expenses.get(groupId) ?? []
+    return list.map((e) => ({
+      id:            e.id,
+      groupId:       e.groupId,
+      paidById:      e.paidById,
+      amount:        e.amount,
+      currency:      e.currency,
+      description:   e.description,
+      date:          e.date,
+      transactionId: e.transactionId,
+    }))
+  }
+
+  async deleteGroup(groupId: string): Promise<void> {
+    this.groups = this.groups.filter((g) => g.id !== groupId)
+    this.members.delete(groupId)
+    this.expenses.delete(groupId)
   }
 
   async addExpense(input: AddExpenseInput): Promise<GroupExpense> {

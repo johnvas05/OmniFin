@@ -43,6 +43,14 @@ export const GroupSchema = z.object({
   description: z.string().optional(),
 })
 
+export const GroupMemberSchema = z.object({
+  id:      z.string(),
+  groupId: z.string(),
+  name:    z.string(),
+  userId:  z.string().nullable().optional(),
+  isDummy: z.boolean(),
+})
+
 export const CreateGroupInput = z.object({
   name:        z.string().min(1).max(100),
   description: z.string().optional(),
@@ -83,7 +91,9 @@ export const MemberBalanceSchema = z.object({
 })
 
 export type Group = z.infer<typeof GroupSchema>
+export type GroupMember = z.infer<typeof GroupMemberSchema>
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>
 export type AddExpenseInput = z.infer<typeof AddExpenseInput>
 export type GroupExpense = z.infer<typeof GroupExpenseSchema>
 export type MemberBalance = z.infer<typeof MemberBalanceSchema>
+

@@ -6,6 +6,7 @@ import type {
   ConnectPortfolioInput,
   Asset,
   Group,
+  GroupMember,
   CreateGroupInput,
   GroupExpense,
   AddExpenseInput,
@@ -21,6 +22,8 @@ import type {
   Goal,
   CreateGoalInput,
   SavingsGoal,
+  Obligation,
+  CreateObligationInput,
   Category,
   AssignCategoryInput,
   CreateCategoryInput,
@@ -48,6 +51,9 @@ export type IpcAPI = {
   'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<void>
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
   'group:balances':        (groupId: string) => Promise<MemberBalance[]>
+  'group:members':         (groupId: string) => Promise<GroupMember[]>
+  'group:expenses':        (groupId: string) => Promise<GroupExpense[]>
+  'group:delete':          (groupId: string) => Promise<void>
   'group:linkTransaction': (groupId: string, transactionId: string, memberIds: string[]) => Promise<GroupExpense>
 
   // ── Non-Liquid Assets (UC4) ────────────────────────
@@ -67,6 +73,13 @@ export type IpcAPI = {
   'goal:create': (data: CreateGoalInput) => Promise<Goal>
   'goal:list':   () => Promise<Goal[]>
   'goal:delete': (goalId: string) => Promise<void>
+
+  // ── Obligations (UC11) ─────────────────────────────
+  'obligation:create':     (data: CreateObligationInput) => Promise<Obligation>
+  'obligation:list':       () => Promise<Obligation[]>
+  'obligation:delete':     (id: string) => Promise<void>
+  'obligation:contribute': (id: string, amount: number) => Promise<Obligation>
+  'obligation:reschedule': (id: string, newDueDate: string) => Promise<Obligation>
 
   // ── Categories (UC10) ──────────────────────────────
   'category:list':         () => Promise<Category[]>
