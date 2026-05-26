@@ -42,6 +42,7 @@ const api = {
   'news:autoTags':           ipc('news:autoTags'),
   'news:savePreferences':    ipc('news:savePreferences'),
   'news:preferences':        ipc('news:preferences'),
+  'news:favicon':            ipc('news:favicon'),
 
   // ── Goals ─────────────────────────────────────────────────────────────
   'goal:create':             ipc('goal:create'),

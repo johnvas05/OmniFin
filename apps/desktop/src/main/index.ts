@@ -24,7 +24,7 @@ import { DatabaseCategoryService } from './services/categoriesDb'
 import { MockPortfolioService } from './services/portfolio'
 import { MockGroupService }     from './services/groupCalc'
 import { AgentService, MockAgentService } from './services/agent'
-import { MockNewsService }      from './services/news'
+import { MockNewsService, FinnhubNewsService } from './services/news'
 import { MockGoalsService }     from './services/goals'
 import { MockLiquidityService } from './services/liquidity'
 import { MockPriceCheckService } from './services/priceCheck'
@@ -51,6 +51,7 @@ const env = {
   useRealPortfolio: process.env['USE_REAL_PORTFOLIO'] === 'true',
   useRealNews:      process.env['USE_REAL_NEWS']       === 'true',
   anthropicApiKey:  process.env['ANTHROPIC_API_KEY'],
+  finnhubApiKey:    process.env['FINNHUB_API_KEY'],
 }
 
 function createWindow(): void {
@@ -119,7 +120,7 @@ app.whenReady().then(() => {
   if (is.dev) {
     console.log('[services] banking   =', env.useRealBanking   ? 'REAL' : 'DB mock')
     console.log('[services] portfolio =', env.useRealPortfolio ? 'REAL' : 'mock')
-    console.log('[services] news      =', env.useRealNews       ? 'REAL' : 'mock')
+    console.log('[services] news      =', env.finnhubApiKey     ? 'Finnhub' : 'mock')
     console.log('[services] agent     =', env.anthropicApiKey   ? 'REAL' : 'mock')
   }
 
@@ -132,7 +133,7 @@ app.whenReady().then(() => {
     portfolio,
     groups:     new MockGroupService(),
     agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
-    news:       new MockNewsService(),
+    news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
     goals,
     liquidity:  new MockLiquidityService(new MockBankingService()),

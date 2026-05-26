@@ -82,6 +82,7 @@ export type IpcAPI = {
   'news:autoTags':        () => Promise<string[]>
   'news:savePreferences': (tags: string[]) => Promise<void>
   'news:preferences':     () => Promise<NewsPreference>
+  'news:favicon':         (domain: string) => Promise<string>
 
   // ── Goals (UC5, UC11) ──────────────────────────────
   'goal:create':      (data: CreateGoalInput) => Promise<Goal>

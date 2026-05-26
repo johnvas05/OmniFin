@@ -1,4 +1,16 @@
 import { ipcMain } from 'electron'
+
+async function fetchFavicon(domain: string): Promise<string> {
+  try {
+    const res = await fetch(`https://www.google.com/s2/favicons?domain=${domain}&sz=64`)
+    if (!res.ok) return ''
+    const mime = res.headers.get('content-type') ?? 'image/png'
+    const base64 = Buffer.from(await res.arrayBuffer()).toString('base64')
+    return `data:${mime};base64,${base64}`
+  } catch {
+    return ''
+  }
+}
 import type { IpcAPI } from '../shared/ipc'
 import type { BankingService } from './services/banking'
 import type { PortfolioService } from './services/portfolio'
@@ -73,10 +85,11 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('agent:process', (data) => deps.agent.process(data))
 
   // ── News ──────────────────────────────────────────────────────────────────
-  handle('news:feed',            (tags)  => deps.news.getFeed(tags as string[] | undefined))
-  handle('news:autoTags',        ()      => deps.news.getAutoTags())
-  handle('news:savePreferences', (tags)  => deps.news.savePreferences(tags as string[]))
-  handle('news:preferences',     ()      => deps.news.getPreferences())
+  handle('news:feed',            (tags)    => deps.news.getFeed(tags as string[] | undefined))
+  handle('news:autoTags',        ()        => deps.news.getAutoTags())
+  handle('news:savePreferences', (tags)    => deps.news.savePreferences(tags as string[]))
+  handle('news:preferences',     ()        => deps.news.getPreferences())
+  handle('news:favicon',         (domain)  => fetchFavicon(domain as string))
 
   // ── Goals ─────────────────────────────────────────────────────────────────
   handle('goal:create',      (data)   => deps.goals.create(data))
