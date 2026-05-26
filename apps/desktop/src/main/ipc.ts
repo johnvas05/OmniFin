@@ -1,13 +1,23 @@
 import { ipcMain } from 'electron'
 
+const faviconCache = new Map<string, string>()
+
 async function fetchFavicon(domain: string): Promise<string> {
+  const cached = faviconCache.get(domain)
+  if (cached !== undefined) return cached
   try {
     const res = await fetch(`https://www.google.com/s2/favicons?domain=${domain}&sz=64`)
-    if (!res.ok) return ''
+    if (!res.ok) {
+      faviconCache.set(domain, '')
+      return ''
+    }
     const mime = res.headers.get('content-type') ?? 'image/png'
     const base64 = Buffer.from(await res.arrayBuffer()).toString('base64')
-    return `data:${mime};base64,${base64}`
+    const dataUrl = `data:${mime};base64,${base64}`
+    faviconCache.set(domain, dataUrl)
+    return dataUrl
   } catch {
+    faviconCache.set(domain, '')
     return ''
   }
 }

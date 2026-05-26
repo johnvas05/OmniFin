@@ -33,6 +33,17 @@ The core application shell and all foundational infrastructure are complete. Two
 - `.env.example` — updated key name
 - `.env` — created (gitignored) with real API key
 
+### Session — 2026-05-26 (cont.)
+
+| Change | Detail |
+|---|---|
+| Repo reorganized | Created `docs/` and moved `HANDOFF.md`, `omnifin_dev_guide.md`, `projectStage.md`, `technicalReference.md`, `1o Παραδοτέο ΤΛ.pdf`, `omnifin_class_diagram.png`, and `useCases.txt` into it via `git mv` (history preserved). `readme.md` stays at repo root |
+| Favicon cache | Added an in-memory `Map<domain, dataUrl>` in `src/main/ipc.ts` so each publisher domain is fetched from Google's s2 endpoint once per process lifetime. Previously every news-card mount triggered a fresh IPC + network round-trip for the same handful of domains |
+
+**Files changed:**
+- repo root → `docs/` (7 files moved)
+- `src/main/ipc.ts` — added `faviconCache` Map around `fetchFavicon`
+
 ---
 
 ## Use Case Status

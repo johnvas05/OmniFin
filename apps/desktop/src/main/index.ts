@@ -38,7 +38,7 @@ dotenv.config()
 // Each flag can be set in the .env file at the repo root.
 // The pattern is always the same:
 //   1. Implement the service interface (e.g. BankingService in services/banking.ts)
-//   2. Set the env flag to 'true'
+//   2. Set the .env flag to 'true'
 //   3. Import your implementation and swap it in below — nothing else changes.
 //
 // Flag                   Controls
