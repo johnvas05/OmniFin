@@ -9,16 +9,11 @@ export interface PortfolioService {
 }
 
 export class MockPortfolioService implements PortfolioService {
-  private portfolios: Portfolio[] = [
-    { id: 'p1', name: 'DEGIRO Brokerage', platform: 'DEGIRO',   type: 'brokerage', totalValue: 8750.00,  currency: 'EUR' },
-    { id: 'p2', name: 'Crypto Wallet',    platform: 'MetaMask', type: 'crypto',    totalValue: 2340.50,  currency: 'EUR' },
-  ]
-
-  private assets: Asset[] = [
-    { id: 'a1', portfolioId: 'p1', symbol: 'VWCE', name: 'Vanguard FTSE All-World ETF', quantity: 15, currentPrice: 115.40,  currency: 'EUR', assetType: 'etf' },
-    { id: 'a2', portfolioId: 'p1', symbol: 'AAPL', name: 'Apple Inc.',                  quantity: 5,  currentPrice: 197.30,  currency: 'EUR', assetType: 'stock' },
-    { id: 'a3', portfolioId: 'p2', symbol: 'ETH',  name: 'Ethereum',                    quantity: 1,  currentPrice: 2340.50, currency: 'EUR', assetType: 'crypto' },
-  ]
+  // Seed data lives in apps/desktop/seeds/mock-data.sql — this in-memory mock
+  // starts empty; rewrite as a Database*Service to read from the `portfolios`
+  // and `investment_assets` tables.
+  private portfolios: Portfolio[] = []
+  private assets:     Asset[]     = []
 
   async list(): Promise<Portfolio[]> { return this.portfolios }
 

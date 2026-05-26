@@ -176,6 +176,7 @@ OmniFin/
 │   └── desktop/                   # Electron desktop application
 │       ├── docker-compose.yml     # MariaDB container (port 3310 → 3306)
 │       ├── drizzle/               # Database migration files (MySQL dialect)
+│       ├── seeds/                 # Optional SQL fixtures (mock-data.sql)
 │       ├── resources/             # App icons & static assets
 │       ├── src/
 │       │   ├── main/              # Electron main process
@@ -226,6 +227,24 @@ docker compose down -v
 docker compose up -d
 # Next `npm run dev` will re-apply migrations into the empty database.
 ```
+
+### Optional: load mock data
+
+The app boots fine against an empty DB — every `Mock*Service` in `src/main/services/` starts with empty arrays, so the dashboard, accounts, and categories all render their empty states. If you'd rather explore a populated UI, import the seed file:
+
+```bash
+cd apps/desktop
+docker exec -i omnifin-mariadb \
+  mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" < seeds/mock-data.sql
+```
+
+What you'll get and what you won't:
+
+- ✅ **Categories, merchant mappings, bank accounts, transactions** are read directly from MariaDB by `DatabaseCategoryService` / `DatabaseBankingService`, so they appear in the UI immediately on next reload.
+- ⚠️ **Portfolios, investment assets, savings/expense goals, non-liquid assets** are written to the matching tables but **not yet read** by any service — `MockPortfolioService`, `MockGoalsService`, and `MockAssetService` are still in-memory. To surface them, swap the mock for a DB-backed implementation (see `docs/HANDOFF.md`).
+- ❌ **News articles** have no DB table — the previously inlined headlines live as a commented reference at the bottom of `seeds/mock-data.sql`.
+
+The script uses `INSERT … ON DUPLICATE KEY UPDATE id=id`, so re-running it is a no-op. To start over: `docker compose down -v && docker compose up -d` (full wipe), then re-import.
 
 ### No Native Module Compilation
 

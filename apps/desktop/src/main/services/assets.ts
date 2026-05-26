@@ -6,24 +6,10 @@ export interface AssetService {
 }
 
 export class MockAssetService implements AssetService {
-  private assets: NonLiquidAsset[] = [
-    {
-      id:             'na1',
-      name:           'Toyota Corolla 2020',
-      category:       'Vehicle',
-      estimatedValue: 12500,
-      purchasePrice:  18000,
-      purchaseDate:   new Date('2020-03-15'),
-    },
-    {
-      id:             'na2',
-      name:           'Studio Apartment Thessaloniki',
-      category:       'Real Estate',
-      estimatedValue: 95000,
-      purchasePrice:  80000,
-      purchaseDate:   new Date('2018-06-01'),
-    },
-  ]
+  // Seed data lives in apps/desktop/seeds/mock-data.sql — this in-memory mock
+  // starts empty; rewrite as a Database*Service to read from the
+  // `non_liquid_assets` table.
+  private assets: NonLiquidAsset[] = []
 
   async add(input: AddAssetInput): Promise<NonLiquidAsset> {
     const asset: NonLiquidAsset = {

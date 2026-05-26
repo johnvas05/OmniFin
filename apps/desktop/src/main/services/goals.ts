@@ -9,35 +9,11 @@ export interface GoalsService {
 }
 
 export class MockGoalsService implements GoalsService {
-  private goals: Goal[] = [
-    {
-      type:          'savings',
-      id:            'goal1',
-      name:          'Emergency Fund',
-      targetAmount:  5000,
-      currentAmount: 1800,
-      dueDate:       new Date('2025-12-31'),
-    },
-    {
-      type:        'expense',
-      id:          'goal2',
-      name:        'Monthly Groceries Budget',
-      limitAmount: 400,
-      period:      'monthly',
-    },
-    {
-      type:        'expense',
-      id:          'goal3',
-      name:        'Dining Out',
-      limitAmount: 200,
-      period:      'monthly',
-    },
-  ]
-
-  private spending: Record<string, number> = {
-    goal2: 280,
-    goal3: 215,
-  }
+  // Seed data lives in apps/desktop/seeds/mock-data.sql — this in-memory mock
+  // starts empty; rewrite as a Database*Service to read from the
+  // `savings_goals` / `expense_goals` tables.
+  private goals:    Goal[]                  = []
+  private spending: Record<string, number>  = {}
 
   async create(input: CreateGoalInput): Promise<Goal> {
     const base = { id: `goal${Date.now()}` }

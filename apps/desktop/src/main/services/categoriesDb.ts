@@ -5,18 +5,12 @@ import { categories, merchantMappings, transactions } from '../../shared/schema/
 import type { Category, AssignCategoryInput, CreateCategoryInput } from '../../shared/schema'
 import type { CategoryService } from './categories'
 
-const DEFAULT_CATEGORIES: Array<{ name: string; icon: string; merchantKeys: string[] }> = [
-  { name: 'Groceries',  icon: '🛒', merchantKeys: ['sklavenitis', 'metro', 'ab', 'lidl', 'masoutis', 'my market'] },
-  { name: 'Utilities',  icon: '💡', merchantKeys: ['dei', 'eydap', 'cosmote', 'wind', 'nova', 'vodafone'] },
-  { name: 'Transport',  icon: '🚗', merchantKeys: ['shell', 'bp', 'avin', 'eko', 'οασα', 'oasa'] },
-  { name: 'Income',     icon: '💰', merchantKeys: ['employer', 'salary', 'freelance', 'μισθός'] },
-  { name: 'Housing',    icon: '🏠', merchantKeys: ['rent', 'ενοίκιο'] },
-  { name: 'Dining',     icon: '🍽️', merchantKeys: ['πλατεία', 'estiatorio', 'εστιατόριο', 'delivery'] },
-  { name: 'Health',     icon: '🏥', merchantKeys: ['pharma', 'pharmacy', 'φαρμακείο', 'ιατρος'] },
-  { name: 'Subscriptions', icon: '📺', merchantKeys: ['netflix', 'spotify', 'apple', 'google'] },
-  { name: 'Shopping',   icon: '🛍️', merchantKeys: ['kotsovolos', 'public', 'ikea', 'zara'] },
-  { name: 'Other',      icon: '📦', merchantKeys: [] },
-]
+// Default categories + merchant mappings previously inlined here now live in
+// apps/desktop/seeds/mock-data.sql. With this array empty, `seedDefaults()`
+// becomes a no-op and a fresh DB has no categories until the dev imports
+// the SQL file. The function below is kept so a future refactor can plug
+// product defaults back in without re-wiring the call site.
+const DEFAULT_CATEGORIES: Array<{ name: string; icon: string; merchantKeys: string[] }> = []
 
 async function seedDefaults(): Promise<void> {
   const existing = await db.select({ id: categories.id }).from(categories).limit(1)

@@ -7,30 +7,15 @@ import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/sc
 import type { BankingService } from './banking'
 
 // ── Deterministic mock transaction data ───────────────────────────────────────
+// The merchant catalogue previously inlined here lives in
+// apps/desktop/seeds/mock-data.sql. When this array is empty (the default),
+// `generateMockTransactions` returns `[]` and `sync()` only updates the
+// account balance — no auto-fabrication of transactions.
 const MOCK_MERCHANTS: Array<{
   name: string
   amounts: number[]
   description?: string
-}> = [
-  { name: 'Sklavenitis',            amounts: [-45.20, -62.80, -38.10, -91.50] },
-  { name: 'METRO',                  amounts: [-32.50, -48.00, -27.90] },
-  { name: 'AB Vassilopoulos',       amounts: [-55.30, -43.70, -61.20] },
-  { name: 'DEI',                    amounts: [-89.00, -95.40, -72.30],   description: 'Electricity' },
-  { name: 'EYDAP',                  amounts: [-22.50, -19.80],           description: 'Water' },
-  { name: 'Cosmote',                amounts: [-35.00, -35.00],           description: 'Mobile plan' },
-  { name: 'Shell',                  amounts: [-58.60, -47.20, -63.10] },
-  { name: 'BP',                     amounts: [-44.80, -52.30] },
-  { name: 'Πλατεία',               amounts: [-18.40, -22.60, -15.80] },
-  { name: 'Εstiatório Acropolis',  amounts: [-32.00, -45.50, -28.90] },
-  { name: 'Netflix',                amounts: [-13.99, -13.99],           description: 'Streaming subscription' },
-  { name: 'Spotify',                amounts: [-9.99, -9.99],             description: 'Music subscription' },
-  { name: 'Kotsovolos',             amounts: [-149.00, -220.00] },
-  { name: 'Employer',               amounts: [1500.00, 1500.00, 1500.00], description: 'Monthly salary' },
-  { name: 'Freelance Client',       amounts: [350.00, 500.00],            description: 'Project payment' },
-  { name: 'Rent',                   amounts: [-550.00, -550.00],          description: 'Monthly rent' },
-  { name: 'Pharma Express',         amounts: [-28.70, -14.30],            description: 'Pharmacy' },
-  { name: 'ΟΑΣΑ',                   amounts: [-30.00, -30.00],            description: 'Transit card top-up' },
-]
+}> = []
 
 // Simple seeded pseudo-random — deterministic per accountId so syncs are idempotent
 function seededInt(seed: number, max: number): number {
@@ -47,6 +32,7 @@ function hashString(s: string): number {
 }
 
 function generateMockTransactions(accountId: string): Transaction[] {
+  if (MOCK_MERCHANTS.length === 0) return []
   const seed = hashString(accountId)
   const count = 8 + seededInt(seed, 8) // 8–15 transactions per account
   const txns: Transaction[] = []
