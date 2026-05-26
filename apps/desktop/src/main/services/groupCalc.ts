@@ -1,10 +1,12 @@
-import type { Group, GroupExpense, CreateGroupInput, AddExpenseInput, MemberBalance } from '../../shared/schema'
+import type { Group, GroupExpense, CreateGroupInput, AddExpenseInput, MemberBalance, GroupMember, GroupExpenseDetail } from '../../shared/schema'
 
 export interface GroupService {
   create(input: CreateGroupInput): Promise<Group>
   list(): Promise<Group[]>
-  addMember(groupId: string, name: string, isDummy: boolean): Promise<void>
+  addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember>
+  getMembers(groupId: string): Promise<GroupMember[]>
   addExpense(input: AddExpenseInput): Promise<GroupExpense>
+  getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]>
   getBalances(groupId: string): Promise<MemberBalance[]>
   linkTransaction(groupId: string, transactionId: string, memberIds: string[]): Promise<GroupExpense>
 }
@@ -82,10 +84,16 @@ export class MockGroupService implements GroupService {
 
   async list(): Promise<Group[]> { return this.groups }
 
-  async addMember(groupId: string, name: string, _isDummy: boolean): Promise<void> {
+  async addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember> {
     const list = this.members.get(groupId) ?? []
-    list.push({ id: `m${Date.now()}`, name })
+    const member: MemberMeta = { id: `m${Date.now()}`, name }
+    list.push(member)
     this.members.set(groupId, list)
+    return { id: member.id, name: member.name, isDummy }
+  }
+
+  async getMembers(groupId: string): Promise<GroupMember[]> {
+    return (this.members.get(groupId) ?? []).map((m) => ({ id: m.id, name: m.name, isDummy: false }))
   }
 
   async addExpense(input: AddExpenseInput): Promise<GroupExpense> {
@@ -116,6 +124,27 @@ export class MockGroupService implements GroupService {
       date:          exp.date,
       transactionId: exp.transactionId,
     }
+  }
+
+  async getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]> {
+    const members  = this.members.get(groupId) ?? []
+    const expenses = this.expenses.get(groupId) ?? []
+    return expenses.map((exp) => ({
+      id:            exp.id,
+      groupId:       exp.groupId,
+      paidById:      exp.paidById,
+      paidByName:    members.find((m) => m.id === exp.paidById)?.name ?? exp.paidById,
+      amount:        exp.amount,
+      currency:      exp.currency,
+      description:   exp.description,
+      date:          exp.date,
+      transactionId: exp.transactionId,
+      splitAmong:    exp.splits.map((s) => ({
+        memberId:   s.memberId,
+        memberName: members.find((m) => m.id === s.memberId)?.name ?? s.memberId,
+        amount:     s.amount,
+      })),
+    }))
   }
 
   async getBalances(groupId: string): Promise<MemberBalance[]> {

@@ -82,8 +82,25 @@ export const MemberBalanceSchema = z.object({
   netBalance: z.number(),
 })
 
+export const GroupMemberSchema = z.object({
+  id:      z.string(),
+  name:    z.string(),
+  isDummy: z.boolean(),
+})
+
+export const GroupExpenseDetailSchema = GroupExpenseSchema.extend({
+  paidByName: z.string(),
+  splitAmong: z.array(z.object({
+    memberId:   z.string(),
+    memberName: z.string(),
+    amount:     z.number(),
+  })),
+})
+
 export type Group = z.infer<typeof GroupSchema>
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>
 export type AddExpenseInput = z.infer<typeof AddExpenseInput>
 export type GroupExpense = z.infer<typeof GroupExpenseSchema>
 export type MemberBalance = z.infer<typeof MemberBalanceSchema>
+export type GroupMember = z.infer<typeof GroupMemberSchema>
+export type GroupExpenseDetail = z.infer<typeof GroupExpenseDetailSchema>

@@ -8,6 +8,8 @@ import type {
   Group,
   CreateGroupInput,
   GroupExpense,
+  GroupExpenseDetail,
+  GroupMember,
   AddExpenseInput,
   MemberBalance,
   NonLiquidAsset,
@@ -60,8 +62,10 @@ export type IpcAPI = {
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>
   'group:list':            () => Promise<Group[]>
-  'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<void>
+  'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<GroupMember>
+  'group:getMembers':      (groupId: string) => Promise<GroupMember[]>
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
+  'group:getExpensesDetail': (groupId: string) => Promise<GroupExpenseDetail[]>
   'group:balances':        (groupId: string) => Promise<MemberBalance[]>
   'group:linkTransaction': (groupId: string, transactionId: string, memberIds: string[]) => Promise<GroupExpense>
 

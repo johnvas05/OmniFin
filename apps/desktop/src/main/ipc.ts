@@ -53,12 +53,14 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
 
   // ── Groups ────────────────────────────────────────────────────────────────
-  handle('group:create',          (data)                              => deps.groups.create(data))
-  handle('group:list',            ()                                  => deps.groups.list())
-  handle('group:addMember',       (groupId, name, isDummy)            => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
-  handle('group:addExpense',      (data)                              => deps.groups.addExpense(data))
-  handle('group:balances',        (groupId)                           => deps.groups.getBalances(groupId as string))
-  handle('group:linkTransaction', (groupId, transactionId, memberIds) =>
+  handle('group:create',             (data)                              => deps.groups.create(data))
+  handle('group:list',               ()                                  => deps.groups.list())
+  handle('group:addMember',          (groupId, name, isDummy)            => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
+  handle('group:getMembers',         (groupId)                           => deps.groups.getMembers(groupId as string))
+  handle('group:addExpense',         (data)                              => deps.groups.addExpense(data))
+  handle('group:getExpensesDetail',  (groupId)                           => deps.groups.getExpensesDetail(groupId as string))
+  handle('group:balances',           (groupId)                           => deps.groups.getBalances(groupId as string))
+  handle('group:linkTransaction',    (groupId, transactionId, memberIds) =>
     deps.groups.linkTransaction(groupId as string, transactionId as string, memberIds as string[])
   )
 

@@ -3,8 +3,14 @@ import { useGroupStore } from '../stores/groupStore'
 import type { CreateGroupInput, AddExpenseInput } from '@shared/schema'
 
 export function useGroups() {
-  const { groups, setGroups, balances, setBalances, isLoading, setLoading, selectedGroupId, selectGroup } =
-    useGroupStore()
+  const {
+    groups, setGroups,
+    members, setMembers,
+    expenses, setExpenses,
+    balances, setBalances,
+    isLoading, setLoading,
+    selectedGroupId, selectGroup,
+  } = useGroupStore()
 
   useEffect(() => {
     setLoading(true)
@@ -19,20 +25,40 @@ export function useGroups() {
     return g
   }
 
+  const addMember = async (groupId: string, name: string) => {
+    const m = await window.api['group:addMember'](groupId, name, true)
+    setMembers([...members, m])
+    return m
+  }
+
+  const loadGroup = async (groupId: string) => {
+    selectGroup(groupId)
+    const [ms, exps, bs] = await Promise.all([
+      window.api['group:getMembers'](groupId),
+      window.api['group:getExpensesDetail'](groupId),
+      window.api['group:balances'](groupId),
+    ])
+    setMembers(ms)
+    setExpenses(exps)
+    setBalances(bs)
+  }
+
   const addExpense = async (input: AddExpenseInput) => {
     const exp = await window.api['group:addExpense'](input)
     if (selectedGroupId) {
-      const b = await window.api['group:balances'](selectedGroupId)
-      setBalances(b)
+      const [exps, bs] = await Promise.all([
+        window.api['group:getExpensesDetail'](selectedGroupId),
+        window.api['group:balances'](selectedGroupId),
+      ])
+      setExpenses(exps)
+      setBalances(bs)
     }
     return exp
   }
 
-  const loadBalances = async (groupId: string) => {
-    selectGroup(groupId)
-    const b = await window.api['group:balances'](groupId)
-    setBalances(b)
+  return {
+    groups, members, expenses, balances,
+    isLoading, selectedGroupId,
+    createGroup, addMember, loadGroup, addExpense,
   }
-
-  return { groups, balances, isLoading, selectedGroupId, createGroup, addExpense, loadBalances }
 }

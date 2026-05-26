@@ -20,12 +20,14 @@ const api = {
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
 
   // ── Groups ────────────────────────────────────────────────────────────
-  'group:create':            ipc('group:create'),
-  'group:list':              ipc('group:list'),
-  'group:addMember':         ipc('group:addMember'),
-  'group:addExpense':        ipc('group:addExpense'),
-  'group:balances':          ipc('group:balances'),
-  'group:linkTransaction':   ipc('group:linkTransaction'),
+  'group:create':              ipc('group:create'),
+  'group:list':                ipc('group:list'),
+  'group:addMember':           ipc('group:addMember'),
+  'group:getMembers':          ipc('group:getMembers'),
+  'group:addExpense':          ipc('group:addExpense'),
+  'group:getExpensesDetail':   ipc('group:getExpensesDetail'),
+  'group:balances':            ipc('group:balances'),
+  'group:linkTransaction':     ipc('group:linkTransaction'),
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────
   'asset:add':               ipc('asset:add'),
