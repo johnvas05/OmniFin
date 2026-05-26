@@ -1,11 +1,11 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, timestamp } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const newsPreferences = sqliteTable('news_preferences', {
-  id:        text('id').primaryKey().$defaultFn(() => createId()),
-  tags:      text('tags').notNull().default('[]'), // JSON-serialised string[]
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const newsPreferences = mysqlTable('news_preferences', {
+  id:        varchar('id',   { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  tags:      varchar('tags', { length: 2048 }).notNull().default('[]'),
+  updatedAt: timestamp('updated_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const NewsArticleSchema = z.object({

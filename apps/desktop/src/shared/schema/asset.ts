@@ -1,16 +1,16 @@
-import { sqliteTable, text, real, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, double, timestamp, datetime, text } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const nonLiquidAssets = sqliteTable('non_liquid_assets', {
-  id:              text('id').primaryKey().$defaultFn(() => createId()),
-  name:            text('name').notNull(),
-  category:        text('category').notNull(),
-  estimatedValue:  real('estimated_value').notNull(),
-  purchasePrice:   real('purchase_price'),
-  purchaseDate:    integer('purchase_date', { mode: 'timestamp' }),
-  characteristics: text('characteristics'), // stored as JSON
-  createdAt:       integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const nonLiquidAssets = mysqlTable('non_liquid_assets', {
+  id:              varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:            varchar('name',     { length: 255 }).notNull(),
+  category:        varchar('category', { length: 64 }).notNull(),
+  estimatedValue:  double('estimated_value').notNull(),
+  purchasePrice:   double('purchase_price'),
+  purchaseDate:    datetime('purchase_date',    { mode: 'date', fsp: 3 }),
+  characteristics: text('characteristics'),
+  createdAt:       timestamp('created_at',      { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const NonLiquidAssetSchema = z.object({

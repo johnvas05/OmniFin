@@ -1,37 +1,35 @@
-import { sqliteTable, text, real, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, double, boolean, timestamp, datetime, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const savingsGoals = sqliteTable('savings_goals', {
-  id:            text('id').primaryKey().$defaultFn(() => createId()),
-  name:          text('name').notNull(),
-  targetAmount:  real('target_amount').notNull(),
-  currentAmount: real('current_amount').notNull().default(0),
-  dueDate:       integer('due_date', { mode: 'timestamp' }),
-  createdAt:     integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const savingsGoals = mysqlTable('savings_goals', {
+  id:            varchar('id',   { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:          varchar('name', { length: 255 }).notNull(),
+  targetAmount:  double('target_amount').notNull(),
+  currentAmount: double('current_amount').notNull().default(0),
+  dueDate:       datetime('due_date',     { mode: 'date', fsp: 3 }),
+  createdAt:     timestamp('created_at',  { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
-export const expenseGoals = sqliteTable('expense_goals', {
-  id:          text('id').primaryKey().$defaultFn(() => createId()),
-  name:        text('name').notNull(),
-  limitAmount: real('limit_amount').notNull(),
-  period:      text('period', {
-    enum: ['daily', 'weekly', 'monthly', 'yearly'],
-  }).notNull().default('monthly'),
-  categoryId: text('category_id'),
-  createdAt:  integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const expenseGoals = mysqlTable('expense_goals', {
+  id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:        varchar('name',        { length: 255 }).notNull(),
+  limitAmount: double('limit_amount').notNull(),
+  period:      mysqlEnum('period', ['daily', 'weekly', 'monthly', 'yearly']).notNull().default('monthly'),
+  categoryId:  varchar('category_id', { length: 32 }),
+  createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
-export const savingsPlans = sqliteTable('savings_plans', {
-  id:             text('id').primaryKey().$defaultFn(() => createId()),
-  goalId:         text('goal_id').notNull().references(() => savingsGoals.id),
-  amount:         real('amount').notNull(),
-  startDate:      integer('start_date', { mode: 'timestamp' }).notNull(),
-  dueDate:        integer('due_date', { mode: 'timestamp' }).notNull(),
-  monthlyAmount:  real('monthly_amount').notNull(),
-  reservedAmount: real('reserved_amount').notNull().default(0),
-  progress:       real('progress').notNull().default(0),
-  recurring:      integer('recurring', { mode: 'boolean' }).notNull().default(false),
+export const savingsPlans = mysqlTable('savings_plans', {
+  id:             varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  goalId:         varchar('goal_id', { length: 32 }).notNull().references(() => savingsGoals.id),
+  amount:         double('amount').notNull(),
+  startDate:      datetime('start_date', { mode: 'date', fsp: 3 }).notNull(),
+  dueDate:        datetime('due_date',   { mode: 'date', fsp: 3 }).notNull(),
+  monthlyAmount:  double('monthly_amount').notNull(),
+  reservedAmount: double('reserved_amount').notNull().default(0),
+  progress:       double('progress').notNull().default(0),
+  recurring:      boolean('recurring').notNull().default(false),
 })
 
 const SavingsGoalRowSchema = z.object({

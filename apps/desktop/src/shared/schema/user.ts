@@ -1,20 +1,20 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, timestamp } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const users = sqliteTable('users', {
-  id:        text('id').primaryKey().$defaultFn(() => createId()),
-  name:      text('name').notNull(),
-  email:     text('email').notNull().unique(),
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const users = mysqlTable('users', {
+  id:        varchar('id',    { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:      varchar('name',  { length: 255 }).notNull(),
+  email:     varchar('email', { length: 255 }).notNull().unique(),
+  createdAt: timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
-export const userPreferences = sqliteTable('user_preferences', {
-  id:       text('id').primaryKey().$defaultFn(() => createId()),
-  userId:   text('user_id').notNull().references(() => users.id),
-  theme:    text('theme').notNull().default('dark'),
-  language: text('language').notNull().default('en'),
-  currency: text('currency').notNull().default('EUR'),
+export const userPreferences = mysqlTable('user_preferences', {
+  id:       varchar('id',        { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:   varchar('user_id',   { length: 32 }).notNull().references(() => users.id),
+  theme:    varchar('theme',     { length: 16 }).notNull().default('dark'),
+  language: varchar('language',  { length: 16 }).notNull().default('en'),
+  currency: varchar('currency',  { length: 3 }).notNull().default('EUR'),
 })
 
 export const UserSchema = z.object({
