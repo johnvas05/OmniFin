@@ -1,11 +1,65 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { IpcAPI } from '../shared/ipc'
 
-// Proxy that converts window.api['channel:name'](...args) → ipcRenderer.invoke
-const api = new Proxy({} as { [K in keyof IpcAPI]: IpcAPI[K] }, {
-  get: (_, channel: string) =>
-    (...args: unknown[]) => ipcRenderer.invoke(channel, ...args),
-})
+// contextBridge cannot clone Proxy objects — expose explicit functions instead
+function ipc(channel: string) {
+  return (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
+}
+
+const api = {
+  // ── Banking ──────────────────────────────────────────────────────────
+  'bank:list':               ipc('bank:list'),
+  'bank:connect':            ipc('bank:connect'),
+  'bank:transactions':       ipc('bank:transactions'),
+  'bank:sync':               ipc('bank:sync'),
+  'bank:totalBalance':       ipc('bank:totalBalance'),
+
+  // ── Portfolios ────────────────────────────────────────────────────────
+  'portfolio:list':          ipc('portfolio:list'),
+  'portfolio:connect':       ipc('portfolio:connect'),
+  'portfolio:assets':        ipc('portfolio:assets'),
+  'portfolio:connectWallet': ipc('portfolio:connectWallet'),
+
+  // ── Groups ────────────────────────────────────────────────────────────
+  'group:create':            ipc('group:create'),
+  'group:list':              ipc('group:list'),
+  'group:addMember':         ipc('group:addMember'),
+  'group:addExpense':        ipc('group:addExpense'),
+  'group:balances':          ipc('group:balances'),
+  'group:linkTransaction':   ipc('group:linkTransaction'),
+
+  // ── Non-Liquid Assets ─────────────────────────────────────────────────
+  'asset:add':               ipc('asset:add'),
+  'asset:list':              ipc('asset:list'),
+  'asset:priceCheck':        ipc('asset:priceCheck'),
+
+  // ── AI Agent ──────────────────────────────────────────────────────────
+  'agent:process':           ipc('agent:process'),
+
+  // ── News ──────────────────────────────────────────────────────────────
+  'news:feed':               ipc('news:feed'),
+  'news:autoTags':           ipc('news:autoTags'),
+  'news:savePreferences':    ipc('news:savePreferences'),
+  'news:preferences':        ipc('news:preferences'),
+
+  // ── Goals ─────────────────────────────────────────────────────────────
+  'goal:create':             ipc('goal:create'),
+  'goal:list':               ipc('goal:list'),
+  'goal:delete':             ipc('goal:delete'),
+  'goal:savingsPlan':        ipc('goal:savingsPlan'),
+
+  // ── Categories ────────────────────────────────────────────────────────
+  'category:list':           ipc('category:list'),
+  'category:assign':         ipc('category:assign'),
+  'category:create':         ipc('category:create'),
+  'category:bulkReassign':   ipc('category:bulkReassign'),
+
+  // ── Support ───────────────────────────────────────────────────────────
+  'support:submit':          ipc('support:submit'),
+
+  // ── Forecasting ───────────────────────────────────────────────────────
+  'forecast:liquidity':      ipc('forecast:liquidity'),
+  'forecast:netWorth':       ipc('forecast:netWorth'),
+}
 
 if (process.contextIsolated) {
   try {

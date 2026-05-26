@@ -16,12 +16,12 @@ export class MockBankingService implements BankingService {
   ]
 
   private transactions: Transaction[] = [
-    { id: 't1', accountId: '1', amount: -45.20,  currency: 'EUR', merchant: 'Sklavenitis',   date: new Date('2025-05-20') },
-    { id: 't2', accountId: '1', amount: -12.50,  currency: 'EUR', merchant: 'METRO',          date: new Date('2025-05-18') },
-    { id: 't3', accountId: '1', amount: -89.00,  currency: 'EUR', merchant: 'DEI',            description: 'Electricity', date: new Date('2025-05-15') },
-    { id: 't4', accountId: '2', amount: -35.60,  currency: 'EUR', merchant: 'Shell',          date: new Date('2025-05-22') },
-    { id: 't5', accountId: '2', amount: 1500.00, currency: 'EUR', merchant: 'Employer',       description: 'Salary', date: new Date('2025-05-01') },
-    { id: 't6', accountId: '3', amount: -250.00, currency: 'EUR', merchant: 'Rent',           date: new Date('2025-05-05') },
+    { id: 't1', accountId: '1', amount: -45.20,  currency: 'EUR', merchant: 'Sklavenitis',   status: 'pending', date: new Date('2025-05-20') },
+    { id: 't2', accountId: '1', amount: -12.50,  currency: 'EUR', merchant: 'METRO',          status: 'pending', date: new Date('2025-05-18') },
+    { id: 't3', accountId: '1', amount: -89.00,  currency: 'EUR', merchant: 'DEI',            description: 'Electricity', status: 'pending', date: new Date('2025-05-15') },
+    { id: 't4', accountId: '2', amount: -35.60,  currency: 'EUR', merchant: 'Shell',          status: 'pending', date: new Date('2025-05-22') },
+    { id: 't5', accountId: '2', amount: 1500.00, currency: 'EUR', merchant: 'Employer',       description: 'Salary', status: 'pending', date: new Date('2025-05-01') },
+    { id: 't6', accountId: '3', amount: -250.00, currency: 'EUR', merchant: 'Rent',           status: 'pending', date: new Date('2025-05-05') },
   ]
 
   async getAccounts(): Promise<BankAccount[]> {
