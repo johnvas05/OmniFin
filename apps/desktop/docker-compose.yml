@@ -6,10 +6,10 @@ services:
     ports:
       - "${DB_PORT:-3310}:3306"
     environment:
-      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpw}
-      MARIADB_DATABASE:      ${DB_NAME:-omnifin}
-      MARIADB_USER:          ${DB_USER:-omnifin}
-      MARIADB_PASSWORD:      ${DB_PASS:-omnifin}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE:      ${DB_NAME:?set DB_NAME in .env}
+      MARIADB_USER:          ${DB_USER:?set DB_USER in .env}
+      MARIADB_PASSWORD:      ${DB_PASS:?set DB_PASS in .env}
     volumes:
       - omnifin-mariadb-data:/var/lib/mysql
     healthcheck:

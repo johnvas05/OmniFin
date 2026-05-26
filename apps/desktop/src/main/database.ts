@@ -5,12 +5,22 @@ import { app } from 'electron'
 import path from 'path'
 import * as schema from '../shared/schema'
 
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) {
+    throw new Error(
+      `Missing required env var ${name}. Copy apps/desktop/.env.example to apps/desktop/.env and fill in the database credentials.`,
+    )
+  }
+  return value
+}
+
 const dbConfig = {
-  host:     process.env['DB_HOST']     ?? '127.0.0.1',
+  host:     process.env['DB_HOST'] ?? '127.0.0.1',
   port:     Number(process.env['DB_PORT'] ?? 3310),
-  user:     process.env['DB_USER']     ?? 'omnifin',
-  password: process.env['DB_PASS']     ?? 'omnifin',
-  database: process.env['DB_NAME']     ?? 'omnifin',
+  user:     requireEnv('DB_USER'),
+  password: requireEnv('DB_PASS'),
+  database: requireEnv('DB_NAME'),
 }
 
 const pool = mysql.createPool({

@@ -90,7 +90,10 @@ cd apps/desktop
 
 # 3. Set up environment variables (first time only)
 cp .env.example .env
-# Edit .env to add your API keys (see section below)
+# Edit .env to fill in DB credentials and (optionally) API keys.
+# The DB_USER / DB_PASS / DB_NAME / DB_ROOT_PASSWORD values in .env.example are
+# placeholders — both docker-compose and the Electron app will refuse to start
+# until you replace them. See "Environment Variables" below.
 
 # 4. Start MariaDB (Docker must be running first)
 docker compose up -d
@@ -116,16 +119,18 @@ docker compose down -v       # also removes the volume (full reset)
 
 Copy `.env.example` to `.env` in `apps/desktop/` and configure:
 
-### Database (matches `docker-compose.yml` defaults)
+### Database
 
-| Variable | Default | Description |
+The DB credentials are **required** — `docker-compose.yml` and the Electron main process both refuse to start if any of `DB_USER` / `DB_PASS` / `DB_NAME` / `DB_ROOT_PASSWORD` are missing. The `.env.example` ships with `<your-…>` placeholders; pick your own values before the first `docker compose up -d`. The container provisions the user/database from these vars on first boot, so the values you choose are the values you'll use forever (or until you `docker compose down -v` to wipe the volume).
+
+| Variable | Required | Description |
 |---|---|---|
-| `DB_HOST` | `127.0.0.1` | MariaDB host. Leave as `127.0.0.1` when running the container locally. |
-| `DB_PORT` | `3310` | Host port the container publishes. Change here AND in `docker-compose.yml` if 3310 is in use. |
-| `DB_USER` | `omnifin` | App-level user provisioned by the container on first start. |
-| `DB_PASS` | `omnifin` | Password for `DB_USER`. |
-| `DB_NAME` | `omnifin` | Database created on first container start. |
-| `DB_ROOT_PASSWORD` | `rootpw` | MariaDB root password (used by the container, not by the app). |
+| `DB_HOST` | Optional (defaults to `127.0.0.1`) | MariaDB host. Leave as `127.0.0.1` when running the container locally. |
+| `DB_PORT` | Optional (defaults to `3310`) | Host port the container publishes. Change here AND in `docker-compose.yml` if 3310 is in use. |
+| `DB_USER` | **Yes** | App-level user provisioned by the container on first start. |
+| `DB_PASS` | **Yes** | Password for `DB_USER`. |
+| `DB_NAME` | **Yes** | Database created on first container start. |
+| `DB_ROOT_PASSWORD` | **Yes** | MariaDB root password (used by the container, not by the app). |
 
 ### API keys and feature flags
 
@@ -307,7 +312,7 @@ The Electron main process retries for ~30s before giving up. Check:
 ```bash
 docker compose ps                 # is the container Up & healthy?
 docker compose logs mariadb       # what does MariaDB say?
-docker exec omnifin-mariadb mariadb -uomnifin -pomnifin omnifin -e "SELECT 1;"
+docker exec omnifin-mariadb mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" -e "SELECT 1;"
 ```
 
 If the container is missing, `docker compose up -d`. If port 3310 is already in use on your machine (e.g. an existing MariaDB), change `DB_PORT` in `.env` **and** in `docker-compose.yml`, then `docker compose up -d`.
@@ -318,7 +323,7 @@ If the container is missing, `docker compose up -d`. If port 3310 is already in 
 <summary><strong>Electron shows a white/blank window</strong></summary>
 
 - Check the terminal for errors
-- Make sure `.env` exists: `cp .env.example .env`
+- Make sure `.env` exists and DB credentials are filled in (not the `<your-…>` placeholders): `cp .env.example .env` then edit
 - Make sure MariaDB is running: `docker compose up -d`
 - Reset to a clean DB: `docker compose down -v && docker compose up -d`
 

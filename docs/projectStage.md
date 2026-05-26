@@ -127,7 +127,7 @@ All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `de
 
 ```bash
 cd apps/desktop
-cp .env.example .env       # first time — DB defaults match docker-compose.yml; add FINNHUB_API_KEY / ANTHROPIC_API_KEY if you want the live integrations
+cp .env.example .env       # first time — fill in DB_USER / DB_PASS / DB_NAME / DB_ROOT_PASSWORD (placeholders in .env.example are not usable); add FINNHUB_API_KEY / ANTHROPIC_API_KEY for the live integrations
 docker compose up -d       # start MariaDB on host port 3310
 npm install                # first time (no native build needed anymore)
 npm run dev                # Electron + Vite HMR; waits for MariaDB, runs migrations, opens window

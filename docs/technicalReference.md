@@ -822,10 +822,23 @@ async function handleAgentProcess(input: AgentInput): Promise<AgentResponse> {
 }
 ```
 
-**.env.example** (copy to `.env`, never commit `.env`):
+**.env.example** (copy to `.env`, never commit `.env`). The DB vars are
+required — both `docker-compose.yml` (via `${VAR:?...}`) and
+`src/main/database.ts` (via `requireEnv`) refuse to start with the placeholder
+values, so a fresh clone won't accidentally boot against unset/weak credentials.
+
 ```env
+# MariaDB — provisioned by docker-compose.yml on first start
+DB_HOST=127.0.0.1
+DB_PORT=3310
+DB_USER=<your-db-user>
+DB_PASS=<your-db-password>
+DB_NAME=<your-db-name>
+DB_ROOT_PASSWORD=<your-root-password>
+
+# API keys
 ANTHROPIC_API_KEY=sk-ant-...
-NEWS_API_KEY=...
+FINNHUB_API_KEY=
 ```
 
 ### 9.4 App Data Paths (Electron resolves automatically)

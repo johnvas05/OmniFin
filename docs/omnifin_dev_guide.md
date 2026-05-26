@@ -133,11 +133,23 @@ The `postinstall` hook ensures `better-sqlite3` is rebuilt against Electron's No
 cp .env.example .env
 ```
 
-Create `.env.example`:
+Create `.env.example` with placeholder values only — real credentials live in
+`.env` (gitignored). Both `docker-compose.yml` and `src/main/database.ts`
+require the DB vars to be set, so the app and the DB container fail-fast if a
+fresh checkout still has the placeholders.
 
 ```env
+# MariaDB — provisioned by docker-compose.yml on first start
+DB_HOST=127.0.0.1
+DB_PORT=3310
+DB_USER=<your-db-user>
+DB_PASS=<your-db-password>
+DB_NAME=<your-db-name>
+DB_ROOT_PASSWORD=<your-root-password>
+
+# API keys
 ANTHROPIC_API_KEY=sk-ant-...
-NEWS_API_KEY=...
+FINNHUB_API_KEY=
 ```
 
 Add `.env` to `.gitignore`. **Never commit `.env`.**
