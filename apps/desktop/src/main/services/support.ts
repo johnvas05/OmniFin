@@ -1,11 +1,20 @@
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { supportTickets } from '../../shared/schema/support'
 import type { SupportFormInput } from '../../shared/schema'
 
 export interface SupportService {
   submit(input: SupportFormInput): Promise<void>
 }
 
-export class MockSupportService implements SupportService {
+export class DatabaseSupportService implements SupportService {
   async submit(input: SupportFormInput): Promise<void> {
-    console.log('[Support] Ticket submitted:', input.category, '-', input.subject)
+    await db.insert(supportTickets).values({
+      id:          createId(),
+      category:    input.category,
+      subject:     input.subject,
+      description: input.description,
+      status:      'open',
+    })
   }
 }

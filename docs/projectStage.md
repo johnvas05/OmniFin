@@ -1,0 +1,169 @@
+# OmniFin — Project Stage
+
+> Last updated: 2026-05-26
+
+---
+
+## Current Stage: Late Feature Development
+
+The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, non-liquid assets, groups, support tickets — is now DB-backed. Every action in the UI (connect bank, create goal, add asset, submit support ticket, …) writes through to MariaDB; reads come back from MariaDB. The remaining non-DB services are news (live from Finnhub), the agent (Anthropic-backed when an API key is set), and small procedural helpers (liquidity forecast, price-check synthetic comparisons).
+
+---
+
+## Latest Changes (session — 2026-05-26, evening)
+
+### Single-file-per-service architecture; all user-data domains persist
+
+| Change | Detail |
+|---|---|
+| Service consolidation | The interface/impl pairs `banking.ts`/`bankingDb.ts`, `categories.ts`/`categoriesDb.ts`, `portfolio.ts`/`portfolioDb.ts`, `goals.ts`/`goalsDb.ts`, `assets.ts`/`assetsDb.ts`, `support.ts`/`supportDb.ts`, and `groupCalc.ts`/`groupsDb.ts` were collapsed into one file per feature. Each `src/main/services/<feature>.ts` now exports the interface and a single `Database<Feature>Service`. Eight files removed. |
+| New DB-backed services | `DatabasePortfolioService`, `DatabaseGoalsService`, `DatabaseAssetService`, `DatabaseSupportService` added — every user action in those domains now writes to MariaDB. Dashboard / Portfolio / Goals / Assets pages now reflect DB rows. |
+| Liquidity wiring | `MockLiquidityService` is now constructed with the real `DatabaseBankingService`, so the dashboard's net-worth / forecast read true balances out of `bank_accounts`. |
+| Mock data extraction | The hard-coded fixture arrays that used to be inlined in `Mock*Service` classes were moved to `apps/desktop/seeds/mock-data.sql`. Importing the seed populates every DB-backed table on demand; a fresh DB boots clean. |
+| Env hardening | `docker-compose.yml` uses `${VAR:?…}` for `DB_USER`/`DB_PASS`/`DB_NAME`/`DB_ROOT_PASSWORD` (fail-fast on missing credentials). `src/main/database.ts` requires the same vars via `requireEnv`. `.env.example` ships `<your-…>` placeholders, never usable defaults. |
+| Removed flags | `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` dropped from `.env.example`, `index.ts`, and the readme. The mock/real swap pattern is replaced by "external sources write to our DB"; the only remaining API-key env vars are `ANTHROPIC_API_KEY` and `FINNHUB_API_KEY`. |
+| Mock classes deleted | `MockBankingService`, `MockPortfolioService`, `MockGoalsService`, `MockAssetService`, `MockSupportService`, `MockCategoryService`, `MockGroupService` removed entirely (all unreferenced after the wiring change). `MockNewsService`, `MockAgentService`, `MockLiquidityService`, `MockPriceCheckService` kept as offline / procedural fallbacks. |
+
+**Files added:** `apps/desktop/seeds/mock-data.sql`, `apps/desktop/src/main/services/groups.ts`.
+**Files removed:** `apps/desktop/src/main/services/{bankingDb,categoriesDb,portfolioDb,goalsDb,assetsDb,supportDb,groupsDb,groupCalc}.ts`.
+
+---
+
+## Earlier Changes (session — 2026-05-26)
+
+### Storage tech change — SQLite → MariaDB (Docker)
+
+| Change | Detail |
+|---|---|
+| Database engine | Replaced embedded `better-sqlite3` with **MariaDB 11** in a Docker container (`omnifin-mariadb`). Host port `3310` → container `3306`. |
+| Driver | Swapped `better-sqlite3` (sync, native) for `mysql2` (async, pure-JS). Removed `electron-rebuild` postinstall — no more native compilation. |
+| Schemas | All 11 schema files rewritten from `sqliteTable` → `mysqlTable`. Type mapping: `text` PK → `varchar(32)`, `real` → `double`, `integer/boolean` → `boolean`, `integer/timestamp` → `timestamp(3)`, string enums → `mysqlEnum`. |
+| Migrations | Old SQLite migrations deleted; regenerated against the MySQL dialect under `drizzle/0000_*.sql`. 19 tables, FKs preserved. |
+| Service code | All `.returning()` calls refactored (mysql2 has no equivalent) — services now generate cuid2 IDs at the call site and construct return values. `.onConflictDoNothing()` → `.ignore()` (chained **before** `.values(...)`). `.onConflictDoUpdate({ target, set })` → `.onDuplicateKeyUpdate({ set })`. |
+| Startup | `database.ts` now uses `mysql.createPool` with a connection retry loop (up to 30 attempts × 1s) so the Electron main process tolerates Docker still warming up. App quits cleanly with a clear error if MariaDB stays unreachable. |
+| Tooling | `drizzle-kit` upgraded from `0.18` to `0.31` (0.18 doesn't understand `mysqlEnum` etc.); `drizzle.config.ts` switched to `dialect: 'mysql'`. |
+| Env config | `.env.example` adds `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`, `DB_ROOT_PASSWORD`. `dotenv.config()` replaced with side-effect `import 'dotenv/config'` so env is populated before `database.ts` reads it. |
+| Docs | `readme.md` rewritten: Docker added as a prereq; Python/C++ toolchain section removed; new Database section documents the MySQL/Drizzle gotchas (`.ignore()` placement, no `.returning()`, etc.). |
+
+**Files added:** `apps/desktop/docker-compose.yml`.
+**Files removed:** `better-sqlite3`/`@types/better-sqlite3`/`electron-rebuild` deps; the `postinstall` script; the old SQLite migrations.
+**Files changed:** all `src/shared/schema/*.ts`, `src/main/database.ts`, `src/main/index.ts`, `src/main/services/{bankingDb,categoriesDb,groupsDb}.ts`, `drizzle.config.ts`, `.env.example`, `package.json`, `readme.md`.
+
+### UC1 — Group expenses persisted (initial SQLite version, now on MariaDB)
+
+| Change | Detail |
+|---|---|
+| `DatabaseGroupService` added | Implements the existing `GroupService` interface against the `groups` / `group_members` / `group_expenses` / `expense_splits` tables. |
+| `simplifyDebts` exported | The greedy debt-simplification algorithm in `groupCalc.ts` is now exported so the mock and DB services share one implementation. |
+| Service wiring | `src/main/index.ts` swapped `MockGroupService` → `DatabaseGroupService`. |
+| Verified | App starts clean, schema present, inserts/reads/FK constraint enforcement all confirmed (originally on SQLite, re-verified after the MariaDB migration). |
+
+### UC3 — Live News Feed (Finnhub API)
+
+| Change | Detail |
+|---|---|
+| `FinnhubNewsService` added | Replaces `MockNewsService` when `FINNHUB_API_KEY` is set in `.env` |
+| Live data source | Fetches `general` + `crypto` categories from `finnhub.io/api/v1/news` in parallel |
+| Keyword tagging | Articles are tagged locally using a keyword→tag map covering: `crypto`, `etf`, `greece`, `economy`, `stocks`, `investing`, `forex` |
+| Deduplication + sort | Articles from both categories are merged, deduplicated by ID, and sorted newest-first |
+| 15-minute cache | Results are cached in the main process to avoid burning API quota on every navigation |
+| Graceful fallback | If no API key is set, `MockNewsService` is used automatically — no crash |
+| Article modal | Clicking any article card opens an overlay showing the full summary, source, timestamp, and tags |
+| Modal UX | Closes on: ✕ button, backdrop click, or Escape key. "Read full article →" opens the URL in the system browser |
+| `.env.example` updated | `NEWS_API_KEY` renamed to `FINNHUB_API_KEY` |
+
+**Files changed:**
+- `src/main/services/news.ts` — added `FinnhubNewsService`, unified `TAG_KEYWORDS`
+- `src/main/index.ts` — wires Finnhub when `FINNHUB_API_KEY` env var is present
+- `src/renderer/src/pages/NewsFeed.tsx` — added `ArticleModal` component, wired card `onClick`
+- `.env.example` — updated key name
+- `.env` — created (gitignored) with real API key
+
+### Session — 2026-05-26 (cont.)
+
+| Change | Detail |
+|---|---|
+| Repo reorganized | Created `docs/` and moved `HANDOFF.md`, `omnifin_dev_guide.md`, `projectStage.md`, `technicalReference.md`, `1o Παραδοτέο ΤΛ.pdf`, `omnifin_class_diagram.png`, and `useCases.txt` into it via `git mv` (history preserved). `readme.md` stays at repo root |
+| Favicon cache | Added an in-memory `Map<domain, dataUrl>` in `src/main/ipc.ts` so each publisher domain is fetched from Google's s2 endpoint once per process lifetime. Previously every news-card mount triggered a fresh IPC + network round-trip for the same handful of domains |
+
+**Files changed:**
+- repo root → `docs/` (7 files moved)
+- `src/main/ipc.ts` — added `faviconCache` Map around `fetchFavicon`
+
+---
+
+## Use Case Status
+
+| UC | Name | Status | Backend | UI |
+|---|---|---|---|---|
+| UC1 | Group Expense Splitting | **Complete** | MariaDB (real) | Complete |
+| UC2 | Investment Portfolios | Stub | Mock service | Stub page |
+| UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
+| UC4 | Non-Liquid Assets | Stub | Mock service | Stub page |
+| UC5 | Expense Reduction Goals | Stub | Mock service | Stub page |
+| UC6 | Support / Help Center | Stub | Mock service | Form UI exists |
+| UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
+| UC8 | Financial Profile / Dashboard | Partial | Mock forecast + real banking | Layout complete, some real data |
+| UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard complete |
+| UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
+| UC11 | Financial Obligation Planning | Stub | Mock service | Stub page |
+| UC12 | Export Financial Report | **Complete** | PDF + CSV export service | Export page complete |
+
+---
+
+## What Is Fully Real (persists, survives restart)
+
+- Bank accounts — stored in MariaDB
+- Transactions — generated deterministically and stored in MariaDB
+- Transaction categories and merchant mappings — stored in MariaDB
+- News preferences (saved tags) — stored in memory for now (table exists in MariaDB but not yet wired)
+- Groups, members, expenses, and splits — stored in MariaDB
+
+All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
+
+---
+
+## What Needs Doing to Reach Production
+
+### High priority
+- **UC5 Goals** — wire spending threshold checks against real transaction data
+- **UC8 Dashboard** — replace mock liquidity forecast with real calculation from actual transactions
+- **UC11 Obligations** — implement savings plan CRUD and virtual balance reservation
+
+### Medium priority
+- **UC2 Portfolio** — connect real brokerage API or expand MetaMask/EVM wallet fetching
+- **UC3 News** — news tag preferences currently save to in-memory; wire to the existing `news_preferences` SQLite table so preferences survive restarts
+- **UC4 Assets** — implement real price comparison logic (currently returns mock comparison data)
+
+### Low priority / polish
+- **UC6 Support** — route support tickets to a real backend (Zendesk, email, etc.)
+- **IBAN validation** — currently length-only; add checksum verification (ISO 7064 MOD-97-10)
+- **Error boundaries** — renderer has no global error boundary; unhandled IPC rejections surface as blank screens
+
+---
+
+## How to Run
+
+```bash
+cd apps/desktop
+cp .env.example .env       # first time — fill in DB_USER / DB_PASS / DB_NAME / DB_ROOT_PASSWORD (placeholders in .env.example are not usable); add FINNHUB_API_KEY / ANTHROPIC_API_KEY for the live integrations
+docker compose up -d       # start MariaDB on host port 3310
+npm install                # first time (no native build needed anymore)
+npm run dev                # Electron + Vite HMR; waits for MariaDB, runs migrations, opens window
+```
+
+Stop the database:
+```bash
+docker compose down        # keeps data
+docker compose down -v     # wipes the volume
+```
+
+TypeScript check before committing:
+```bash
+npm run typecheck
+```
+
+Build for distribution:
+```bash
+npm run build
+```

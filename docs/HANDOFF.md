@@ -9,7 +9,8 @@
 
 ```bash
 cd apps/desktop
-cp .env.example .env       # first time only — add your ANTHROPIC_API_KEY here
+cp .env.example .env       # first time — add your ANTHROPIC_API_KEY here if you want UC7 live
+docker compose up -d       # start MariaDB (port 3310)
 npm install                # first time only
 npm run dev                # starts Electron with Vite HMR
 ```
@@ -17,11 +18,14 @@ npm run dev                # starts Electron with Vite HMR
 **TypeScript check (run before committing):**
 ```bash
 cd apps/desktop
-node_modules/.bin/tsc --noEmit -p tsconfig.node.json   # main process
-node_modules/.bin/tsc --noEmit -p tsconfig.web.json    # renderer
+npm run typecheck
 ```
 
-The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS. Delete it to start fresh (useful when debugging).
+Database lives in a Docker volume (`desktop_omnifin-mariadb-data`). Reset to a fresh DB:
+```bash
+docker compose down -v && docker compose up -d
+```
+Migrations re-apply automatically on next app launch.
 
 ---
 
@@ -33,8 +37,8 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 |---|---|
 | App shell | Electron window, sidebar, routing, layout |
 | IPC contract | All channels typed in `src/shared/ipc.ts` |
-| DB + migrations | SQLite via Drizzle ORM, migrations in `drizzle/` |
-| Schemas | All domain tables + Zod schemas in `src/shared/schema/` |
+| DB + migrations | **MariaDB** (Docker, port 3310) via Drizzle ORM + `mysql2`; migrations in `drizzle/` |
+| Schemas | All domain tables + Zod schemas in `src/shared/schema/` (uses `mysqlTable`, `varchar`, `double`, `boolean`, `timestamp`, `mysqlEnum`) |
 | UI kit | `Button`, `Card`, `Input`, `Badge`, `Spinner`, `Modal`, `Select` in `src/renderer/src/components/ui/` |
 | Stores | Zustand stores for every domain in `src/renderer/src/stores/` |
 | Dashboard | Static placeholder layout matching the mockup (real data: total balance + accounts list) |
@@ -51,7 +55,7 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 | Enter IBAN + balance + currency | ✅ | Step 1 — validated by Zod (length 15–34) |
 | Review / confirm account mapping | ✅ | Step 2 — shows all entered details |
 | Add label/nickname | ✅ | Step 3 — optional, stored in `bank_accounts.label` |
-| Account saved and shown | ✅ | Persists to SQLite, shown in account list |
+| Account saved and shown | ✅ | Persists to MariaDB, shown in account list |
 | Alt Flow 1: request a bank | ✅ | Modal with name + URL → submits to support service |
 | Alt Flow 2: connect error | ✅ | Inline error with "Try again" |
 
@@ -63,7 +67,7 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 **Key files:**
 - `src/renderer/src/pages/Accounts.tsx` — 4-step wizard UI
 - `src/renderer/src/components/domain/AccountCard.tsx` — account display (shows label as primary title if set)
-- `src/main/services/bankingDb.ts` — `DatabaseBankingService.connect()` saves to SQLite
+- `src/main/services/banking.ts` — `DatabaseBankingService.connect()` saves to MariaDB
 - `src/shared/schema/bank.ts` — `bankAccounts` table, `ConnectBankInput` Zod schema
 
 ---
@@ -74,9 +78,9 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 
 | Spec step | Status | Notes |
 |---|---|---|
-| Transaction enters system | ✅ | Generated deterministically per accountId (mock); real bank = swap `DatabaseBankingService` |
+| Transaction enters system | ✅ | Persisted in `transactions`. Real bank integration = a sync method on `DatabaseBankingService` that upserts rows. |
 | Look up merchant in DB | ✅ | `merchant_mappings` table seeded with 9 categories |
-| Auto-match to category | ✅ | `withAutoCategory()` in `bankingDb.ts` — matches first word of merchant name |
+| Auto-match to category | ✅ | `withAutoCategory()` in `banking.ts` — matches first word of merchant name |
 | Show auto-match for confirmation | ✅ | "✓ Confirm" chip, yellow warning badge |
 | User confirms | ✅ | Calls `category:assign` → persisted to `transactions.category_id` + `status='categorized'` |
 | User rejects → pick from all categories | ✅ | `CategoryPicker` modal |
@@ -84,52 +88,50 @@ The DB file lives at `~/Library/Application Support/OmniFin/omnifin.db` on macOS
 | Alt Flow 1: no match found | ✅ | "Needs Category" badge (status='pending', no categoryId) |
 | Alt Flow 1.1: create new category | ✅ | `category:create` IPC → saved to `categories` table |
 | Alt Flow 1.2: assign to existing | ✅ | Same as main flow |
-| Persistence across navigation | ✅ | Transactions seeded to SQLite on first load; categorizations survive page changes |
+| Persistence across navigation | ✅ | Transactions seeded to MariaDB on first load (via `INSERT IGNORE`); categorizations survive page changes |
 
 **Key files:**
 - `src/renderer/src/pages/Transactions.tsx` — main page (account selector, filters, table)
 - `src/renderer/src/components/domain/TransactionRow.tsx` — per-row category badge + confirm/tag buttons
 - `src/renderer/src/components/domain/CategoryPicker.tsx` — modal for picking/creating categories
 - `src/renderer/src/hooks/useTransactions.ts` — IPC calls + Zustand wiring
-- `src/main/services/bankingDb.ts` — transaction generation, DB seeding, auto-categorization
-- `src/main/services/categoriesDb.ts` — category CRUD + merchant_mappings persistence
+- `src/main/services/banking.ts` — `DatabaseBankingService` (account CRUD, transaction sync, auto-categorization via `withAutoCategory`)
+- `src/main/services/categories.ts` — `DatabaseCategoryService` (category CRUD + merchant_mappings persistence)
 - `src/shared/schema/transaction.ts` — `transactions`, `categories`, `merchant_mappings` tables
 
 ---
 
-## How mock → real works
+## Service architecture
 
-Every service has an interface. The main process wires a concrete implementation at startup. Swap the implementation in `src/main/index.ts` — nothing else changes.
+Every domain has **one** service file in `src/main/services/<feature>.ts`. Each file exports a service interface and a single `Database<Feature>Service` class that implements it against MariaDB via the shared pool in `src/main/database.ts`. The main process instantiates each service once at startup and hands it to `registerAllHandlers` in `src/main/ipc.ts`.
 
 ```
-src/main/services/
-  banking.ts         ← BankingService interface + MockBankingService (static data)
-  bankingDb.ts       ← DatabaseBankingService (SQLite + deterministic mock transactions)
-  categoriesDb.ts    ← DatabaseCategoryService (SQLite — this is ALREADY the real impl)
-  categories.ts      ← CategoryService interface + MockCategoryService (in-memory)
-  portfolio.ts       ← PortfolioService interface + MockPortfolioService
-  ...
+src/main/
+  database.ts                ← mysql2 pool + Drizzle migration runner (the connector)
+  services/
+    banking.ts               ← BankingService     + DatabaseBankingService
+    categories.ts            ← CategoryService    + DatabaseCategoryService
+    portfolio.ts             ← PortfolioService   + DatabasePortfolioService
+    goals.ts                 ← GoalsService       + DatabaseGoalsService
+    assets.ts                ← AssetService       + DatabaseAssetService
+    groups.ts                ← GroupService       + DatabaseGroupService + simplifyDebts()
+    support.ts               ← SupportService     + DatabaseSupportService
+    news.ts                  ← NewsService        + FinnhubNewsService / MockNewsService
+    agent.ts                 ← AgentServiceIface  + AgentService (Anthropic) / MockAgentService
+    liquidity.ts             ← LiquidityService   + MockLiquidityService (procedural, reads real banking)
+    priceCheck.ts            ← PriceCheckService  + MockPriceCheckService (procedural)
+    export.ts                ← ExportService      + ReportExportService
 ```
 
-**To swap mock → real:**
+**End-state model**: external sources (Finnhub for news, future open-banking client for accounts, brokerage API for portfolio, etc.) write into MariaDB; the renderer reads from MariaDB via IPC. The only exception today is **news**, which streams live from Finnhub without persisting (no `news_articles` table).
 
-1. Implement the service interface in a new file (e.g., `bankingTink.ts`)
-2. Add an env flag in `.env.example` (e.g., `USE_REAL_BANKING=false`)
-3. In `src/main/index.ts`, add the flag to the `env` object and swap the import:
+**To plug in a real external source for a domain** — say a real open-banking client for `banking.ts`:
 
-```typescript
-const banking = env.useRealBanking
-  ? new TinkBankingService(env.tinkApiKey)   // your real implementation
-  : new DatabaseBankingService()              // existing DB mock
-```
+1. Add the sync code (fetch → upsert into `bank_accounts` / `transactions`) inside `DatabaseBankingService` as a new method (e.g., `syncFromTink()`), or in a separate sync job that imports `db` from `database.ts`.
+2. Wire the credentials through `.env` (e.g., `TINK_API_KEY`) and pick them up in `src/main/index.ts`.
+3. No interface swap needed — the renderer keeps calling the same IPC channels; what changes is where the rows come from.
 
-**Current env flags:**
-```
-USE_REAL_BANKING=false    # UC9  — swap DatabaseBankingService for a live open-banking client
-USE_REAL_PORTFOLIO=false  # UC2  — swap MockPortfolioService for a brokerage API client
-USE_REAL_NEWS=false       # UC3  — swap MockNewsService for a live RSS/news feed
-ANTHROPIC_API_KEY=...     # UC7  — if set, uses real AgentService; otherwise uses MockAgentService
-```
+The old `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` flags and the Mock→Real swap pattern have been removed. The only API-key env vars left are `ANTHROPIC_API_KEY` (enables the real `AgentService`) and `FINNHUB_API_KEY` (enables the real `FinnhubNewsService`).
 
 ---
 
@@ -245,23 +247,30 @@ Your page file already exists in `src/renderer/src/pages/`. Replace the stub wit
 
 If your feature needs a new table:
 
-1. Add the Drizzle table definition in `src/shared/schema/yourDomain.ts`
-2. Export it from `src/shared/schema/index.ts`
-3. Generate the migration:
+1. Add the Drizzle table definition in `src/shared/schema/yourDomain.ts` — use `mysqlTable` and MySQL column types (`varchar`, `double`, `boolean`, `timestamp`, `mysqlEnum`).
+2. Export it from `src/shared/schema/index.ts`.
+3. Generate the migration (does not need a DB connection):
    ```bash
    cd apps/desktop
    npx drizzle-kit generate
    ```
-4. The migration runner in `src/main/database.ts` applies migrations automatically at startup — no manual `migrate` command needed
+4. The migration runner in `src/main/database.ts` applies migrations automatically at startup — no manual `migrate` command needed.
 
 Migration files go in `apps/desktop/drizzle/`. Commit them.
+
+**MariaDB-specific Drizzle gotchas** (different from the old SQLite code):
+- No `.returning()` on inserts — generate the ID via `createId()` at the call site, then construct the return value yourself (see `groups.ts` `create()`).
+- `.onConflictDoNothing()` → `.ignore()` chained **before** `.values(...)`, not after.
+- `.onConflictDoUpdate({ target, set })` → `.onDuplicateKeyUpdate({ set })` (no `target`; MySQL fires on any unique-key violation).
+- Primary keys are `varchar(32)` (cuid2 fits in 24 chars with headroom).
+- Booleans are stored as `tinyint(1)`. Drizzle handles the JS `boolean` ↔ DB mapping automatically.
 
 ---
 
 ## What each UC needs to do (gaps + starting points)
 
 ### UC1 — Group Expense Splitting
-- `src/main/services/groupCalc.ts` has the interface and mock — the mock already handles create/addMember/addExpense/balances
+- `src/main/services/groups.ts` has the `GroupService` interface, `DatabaseGroupService`, and the `simplifyDebts` algorithm in one place — all CRUD already persists to MariaDB.
 - The balance calculation algorithm is the core of this UC — implement `calculateBalances()` first and test it in isolation
 - Alt Flow 2 (link a bank transaction as a group expense): `group:linkTransaction` IPC is wired; the service needs to actually associate the transaction with the expense in the DB — add a `transaction_id` FK column to `group_expenses` (already in the schema)
 - Page: `src/renderer/src/pages/Groups.tsx`
@@ -270,12 +279,12 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 - `src/main/services/portfolio.ts` has the interface and mock
 - For EVM wallets: `src/main/services/web3.ts` uses `viem` — `isAddress()` validates the address, `createPublicClient()` fetches the balance
 - `portfolio:connectWallet` IPC is wired; the service needs to call `web3.ts` to validate + fetch
-- Alt Flow 1b (decentralized wallet): call `web3Service.connectWallet(address, chain)` from within `MockPortfolioService.connectWallet()`
+- Alt Flow 1b (decentralized wallet): `DatabasePortfolioService.connectWallet()` already validates the address with `viem` and inserts both a `portfolios` row and a `de_wallets` row.
 - Page: `src/renderer/src/pages/Portfolio.tsx`
 
 ### UC3 — Personalized News Feed
 - `src/main/services/news.ts` has the interface and mock — the mock returns static articles
-- Set `USE_REAL_NEWS=true` and implement a real feed: fetch from NewsAPI using `process.env.NEWS_API_KEY`, filter by tags
+- The real Finnhub feed is wired today (`FinnhubNewsService`); to add another source, write a new `*NewsService` that implements `NewsService` and swap the construction in `src/main/index.ts`.
 - `news:autoTags` should derive tags from connected portfolio symbols — the service needs to call `portfolioService.list()` to get holdings, then map symbols to topic tags
 - Page: `src/renderer/src/pages/NewsFeed.tsx`
 

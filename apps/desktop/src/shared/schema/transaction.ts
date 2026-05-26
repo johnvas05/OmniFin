@@ -1,33 +1,32 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, double, boolean, timestamp, text, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 import { bankAccounts } from './bank'
 
-export const transactions = sqliteTable('transactions', {
-  id:          text('id').primaryKey().$defaultFn(() => createId()),
-  accountId:   text('account_id').notNull().references(() => bankAccounts.id),
-  amount:      real('amount').notNull(),
-  currency:    text('currency').notNull().default('EUR'),
-  merchant:    text('merchant').notNull(),
+export const transactions = mysqlTable('transactions', {
+  id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  accountId:   varchar('account_id',  { length: 32 }).notNull().references(() => bankAccounts.id),
+  amount:      double('amount').notNull(),
+  currency:    varchar('currency',    { length: 3 }).notNull().default('EUR'),
+  merchant:    varchar('merchant',    { length: 255 }).notNull(),
   description: text('description'),
-  categoryId:  text('category_id'),
-  status:      text('status').notNull().default('pending'),
-  date:        integer('date', { mode: 'timestamp' }).notNull(),
-  createdAt:   integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  categoryId:  varchar('category_id', { length: 32 }),
+  status:      mysqlEnum('status', ['pending', 'categorized']).notNull().default('pending'),
+  date:        timestamp('date',       { fsp: 3 }).notNull(),
+  createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
-export const categories = sqliteTable('categories', {
-  id:       text('id').primaryKey().$defaultFn(() => createId()),
-  name:     text('name').notNull().unique(),
-  icon:     text('icon'),
-  isCustom: integer('is_custom', { mode: 'boolean' }).notNull().default(false),
+export const categories = mysqlTable('categories', {
+  id:       varchar('id',   { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:     varchar('name', { length: 255 }).notNull().unique(),
+  icon:     varchar('icon', { length: 16 }),
+  isCustom: boolean('is_custom').notNull().default(false),
 })
 
-// Persists merchant→category auto-match rules across sessions
-export const merchantMappings = sqliteTable('merchant_mappings', {
-  id:          text('id').primaryKey().$defaultFn(() => createId()),
-  merchantKey: text('merchant_key').notNull().unique(),
-  categoryId:  text('category_id').notNull(),
+export const merchantMappings = mysqlTable('merchant_mappings', {
+  id:          varchar('id',           { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  merchantKey: varchar('merchant_key', { length: 255 }).notNull().unique(),
+  categoryId:  varchar('category_id',  { length: 32 }).notNull(),
 })
 
 export const TransactionSchema = z.object({

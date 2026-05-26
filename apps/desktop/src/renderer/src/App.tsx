@@ -10,6 +10,7 @@ import Goals        from './pages/Goals'
 import NewsFeed     from './pages/NewsFeed'
 import Agent        from './pages/Agent'
 import Support      from './pages/Support'
+import Export       from './pages/Export'
 
 export default function App(): React.JSX.Element {
   return (
@@ -26,6 +27,7 @@ export default function App(): React.JSX.Element {
         <Route path="news"         element={<NewsFeed />} />
         <Route path="agent"        element={<Agent />} />
         <Route path="support"      element={<Support />} />
+        <Route path="export"       element={<Export />} />
       </Route>
     </Routes>
   )

@@ -1,29 +1,27 @@
-import { sqliteTable, text, real, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, double, timestamp, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const portfolios = sqliteTable('portfolios', {
-  id:         text('id').primaryKey().$defaultFn(() => createId()),
-  name:       text('name').notNull(),
-  platform:   text('platform').notNull(),
-  type:       text('type', { enum: ['brokerage', 'crypto'] }).notNull().default('brokerage'),
-  totalValue: real('total_value').notNull().default(0),
-  currency:   text('currency').notNull().default('EUR'),
-  createdAt:  integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const portfolios = mysqlTable('portfolios', {
+  id:         varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:       varchar('name',     { length: 255 }).notNull(),
+  platform:   varchar('platform', { length: 255 }).notNull(),
+  type:       mysqlEnum('type', ['brokerage', 'crypto']).notNull().default('brokerage'),
+  totalValue: double('total_value').notNull().default(0),
+  currency:   varchar('currency', { length: 3 }).notNull().default('EUR'),
+  createdAt:  timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
-export const investmentAssets = sqliteTable('investment_assets', {
-  id:           text('id').primaryKey().$defaultFn(() => createId()),
-  portfolioId:  text('portfolio_id').notNull().references(() => portfolios.id),
-  symbol:       text('symbol').notNull(),
-  name:         text('name').notNull(),
-  quantity:     real('quantity').notNull(),
-  currentPrice: real('current_price').notNull(),
-  currency:     text('currency').notNull().default('EUR'),
-  assetType:    text('asset_type', {
-    enum: ['stock', 'etf', 'bond', 'crypto', 'other'],
-  }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+export const investmentAssets = mysqlTable('investment_assets', {
+  id:           varchar('id',           { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  portfolioId:  varchar('portfolio_id', { length: 32 }).notNull().references(() => portfolios.id),
+  symbol:       varchar('symbol',       { length: 32 }).notNull(),
+  name:         varchar('name',         { length: 255 }).notNull(),
+  quantity:     double('quantity').notNull(),
+  currentPrice: double('current_price').notNull(),
+  currency:     varchar('currency',     { length: 3 }).notNull().default('EUR'),
+  assetType:    mysqlEnum('asset_type', ['stock', 'etf', 'bond', 'crypto', 'other']).notNull(),
+  updatedAt:    timestamp('updated_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const PortfolioSchema = z.object({

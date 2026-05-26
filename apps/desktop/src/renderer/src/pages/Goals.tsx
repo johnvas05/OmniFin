@@ -1,3 +1,347 @@
+import { useState } from 'react'
+import * as Tabs from '@radix-ui/react-tabs'
+import { useGoals } from '../hooks/useGoals'
+import Card from '../components/ui/Card'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import Modal from '../components/ui/Modal'
+import Select from '../components/ui/Select'
+import Spinner from '../components/ui/Spinner'
+import type { CreateGoalInput } from '@shared/schema'
+
+const fmt = (n: number) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)
+
+const PERIOD_OPTIONS = [
+  { value: 'daily',   label: 'Daily'   },
+  { value: 'weekly',  label: 'Weekly'  },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly',  label: 'Yearly'  },
+]
+
+// ── Expense Goal Card ─────────────────────────────────────────────────────────
+function ExpenseGoalCard({
+  id, name, limitAmount, period,
+  spent, onDelete,
+}: {
+  id: string; name: string; limitAmount: number; period: string
+  spent: number; onDelete: (id: string) => void
+}) {
+  const pct  = Math.round(Math.min((spent / limitAmount) * 100, 100))
+  const over = spent >= limitAmount
+  const near = !over && pct >= 80
+
+  return (
+    <Card style={{ padding: 0 }}>
+      <div style={{ padding: '1rem 1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-text)' }}>{name}</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
+              {period.charAt(0).toUpperCase() + period.slice(1)} budget
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {over
+              ? <Badge variant="negative">Over budget</Badge>
+              : near
+              ? <Badge variant="warning">Approaching limit</Badge>
+              : <Badge variant="positive">On track</Badge>
+            }
+            <Button variant="ghost" size="sm" onClick={() => onDelete(id)} style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+              ✕
+            </Button>
+          </div>
+        </div>
+
+        <div style={{ height: 8, borderRadius: 9999, background: 'var(--color-border)', overflow: 'hidden', marginBottom: '0.5rem' }}>
+          <div style={{
+            height: '100%', width: `${pct}%`, borderRadius: 9999, transition: 'width 0.4s',
+            background: over ? 'var(--color-negative)' : near ? 'var(--color-warning)' : 'var(--color-accent)',
+          }} />
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+          <span style={{ color: 'var(--color-muted)' }}>Spent: <strong style={{ color: over ? 'var(--color-negative)' : 'var(--color-text)' }}>{fmt(spent)}</strong></span>
+          <span style={{ color: 'var(--color-muted)' }}>Limit: <strong style={{ color: 'var(--color-text)' }}>{fmt(limitAmount)}</strong></span>
+          <span style={{ fontWeight: 700, color: over ? 'var(--color-negative)' : near ? 'var(--color-warning)' : 'var(--color-accent)' }}>{pct}%</span>
+        </div>
+
+        {over && (
+          <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.1)', borderRadius: '0.375rem', border: '1px solid rgba(239,68,68,0.3)', fontSize: '0.78rem', color: 'var(--color-negative)' }}>
+            ⚠ You have exceeded this budget by {fmt(spent - limitAmount)}.
+          </div>
+        )}
+        {near && !over && (
+          <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', background: 'rgba(245,158,11,0.1)', borderRadius: '0.375rem', border: '1px solid rgba(245,158,11,0.3)', fontSize: '0.78rem', color: 'var(--color-warning)' }}>
+            ⚡ You have used {pct}% of your budget — only {fmt(limitAmount - spent)} remaining.
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+// ── Savings Goal Card ─────────────────────────────────────────────────────────
+function SavingsGoalCard({
+  id, name, targetAmount, currentAmount, dueDate, onDelete,
+}: {
+  id: string; name: string; targetAmount: number; currentAmount: number
+  dueDate?: Date | null; onDelete: (id: string) => void
+}) {
+  const pct  = Math.round(Math.min((currentAmount / targetAmount) * 100, 100))
+  const done = currentAmount >= targetAmount
+
+  const monthsLeft = dueDate
+    ? Math.max(0, (dueDate.getFullYear() - new Date().getFullYear()) * 12 + dueDate.getMonth() - new Date().getMonth())
+    : null
+
+  const monthly = monthsLeft && monthsLeft > 0
+    ? Math.ceil((targetAmount - currentAmount) / monthsLeft)
+    : null
+
+  return (
+    <Card style={{ padding: 0 }}>
+      <div style={{ padding: '1rem 1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-text)' }}>{name}</div>
+            {dueDate && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
+                Due {dueDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {done
+              ? <Badge variant="positive">✓ Complete</Badge>
+              : <Badge variant="neutral">{pct}%</Badge>
+            }
+            <Button variant="ghost" size="sm" onClick={() => onDelete(id)} style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+              ✕
+            </Button>
+          </div>
+        </div>
+
+        <div style={{ height: 8, borderRadius: 9999, background: 'var(--color-border)', overflow: 'hidden', marginBottom: '0.5rem' }}>
+          <div style={{
+            height: '100%', width: `${pct}%`, borderRadius: 9999, transition: 'width 0.4s',
+            background: done ? 'var(--color-positive)' : 'var(--color-accent)',
+          }} />
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+          <span style={{ color: 'var(--color-muted)' }}>Saved: <strong style={{ color: 'var(--color-text)' }}>{fmt(currentAmount)}</strong></span>
+          <span style={{ color: 'var(--color-muted)' }}>Target: <strong style={{ color: 'var(--color-text)' }}>{fmt(targetAmount)}</strong></span>
+        </div>
+
+        {monthly !== null && !done && (
+          <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', background: 'rgba(0,200,150,0.08)', borderRadius: '0.375rem', border: '1px solid rgba(0,200,150,0.2)', fontSize: '0.78rem', color: 'var(--color-accent)' }}>
+            Save {fmt(monthly)}/month to reach your goal in {monthsLeft} month{monthsLeft !== 1 ? 's' : ''}.
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+// ── Create Goal Modal ─────────────────────────────────────────────────────────
+function CreateGoalModal({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (d: CreateGoalInput) => Promise<void> }) {
+  const [type,        setType]        = useState<'expense' | 'savings'>('expense')
+  const [name,        setName]        = useState('')
+  const [limitAmount, setLimitAmount] = useState('')
+  const [targetAmount,setTargetAmount]= useState('')
+  const [period,      setPeriod]      = useState('monthly')
+  const [dueDate,     setDueDate]     = useState('')
+  const [error,       setError]       = useState('')
+  const [saving,      setSaving]      = useState(false)
+
+  const reset = () => {
+    setName(''); setLimitAmount(''); setTargetAmount(''); setPeriod('monthly'); setDueDate(''); setError('')
+  }
+
+  const handleSubmit = async () => {
+    if (!name.trim()) { setError('Name is required'); return }
+
+    const input: CreateGoalInput = type === 'expense'
+      ? {
+          type: 'expense',
+          name: name.trim(),
+          limitAmount: parseFloat(limitAmount),
+          period: period as 'daily' | 'weekly' | 'monthly' | 'yearly',
+        }
+      : {
+          type: 'savings',
+          name: name.trim(),
+          targetAmount: parseFloat(targetAmount),
+          dueDate: dueDate ? new Date(dueDate) : undefined,
+        }
+
+    const parsed = type === 'expense'
+      ? !isNaN(parseFloat(limitAmount)) && parseFloat(limitAmount) > 0
+      : !isNaN(parseFloat(targetAmount)) && parseFloat(targetAmount) > 0
+
+    if (!parsed) { setError('Please enter a valid amount'); return }
+
+    setSaving(true)
+    try {
+      await onCreate(input)
+      reset()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create goal')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={() => { reset(); onClose() }} title="Create Goal" width={440}>
+      {/* Type selector */}
+      <div style={{ display: 'flex', gap: '0.5rem' }}>
+        {(['expense', 'savings'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setType(t)}
+            style={{
+              flex: 1, padding: '0.6rem', borderRadius: '0.375rem', cursor: 'pointer',
+              border: `2px solid ${type === t ? 'var(--color-accent)' : 'var(--color-border)'}`,
+              background: type === t ? 'rgba(0,200,150,0.08)' : 'var(--color-bg)',
+              color: type === t ? 'var(--color-accent)' : 'var(--color-muted)',
+              fontWeight: 600, fontSize: '0.85rem', fontFamily: 'inherit',
+            }}
+          >
+            {t === 'expense' ? '💸 Expense Budget' : '🎯 Savings Goal'}
+          </button>
+        ))}
+      </div>
+
+      <Input label="Goal Name" placeholder={type === 'expense' ? 'e.g. Monthly Groceries' : 'e.g. Emergency Fund'} value={name} onChange={(e) => setName(e.target.value)} />
+
+      {type === 'expense' ? (
+        <>
+          <Input label="Monthly Limit (€)" type="number" placeholder="e.g. 400" value={limitAmount} onChange={(e) => setLimitAmount(e.target.value)} />
+          <Select label="Period" value={period} onChange={setPeriod} options={PERIOD_OPTIONS} />
+        </>
+      ) : (
+        <>
+          <Input label="Target Amount (€)" type="number" placeholder="e.g. 5000" value={targetAmount} onChange={(e) => setTargetAmount(e.target.value)} />
+          <Input label="Due Date (optional)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </>
+      )}
+
+      {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
+
+      <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
+        <Button variant="primary" onClick={handleSubmit} loading={saving}>Create Goal</Button>
+      </div>
+    </Modal>
+  )
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
 export default function Goals(): React.JSX.Element {
-  return <p style={{ color: 'var(--color-muted)' }}>Goals &amp; Obligations — Phase 4</p>
+  const { goals, spending, isLoading, create, deleteGoal } = useGoals()
+  const [modalOpen, setModalOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState<'expense' | 'savings'>('expense')
+
+  const expenseGoals = goals.filter((g) => g.type === 'expense')
+  const savingsGoals = goals.filter((g) => g.type === 'savings')
+
+  if (isLoading) {
+    return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={28} /></div>
+  }
+
+  const tabStyle = (val: 'expense' | 'savings'): React.CSSProperties => ({
+    padding: '0.5rem 1.25rem', fontSize: '0.875rem', fontWeight: activeTab === val ? 600 : 500,
+    background: 'transparent', border: 'none',
+    borderBottom: `2px solid ${activeTab === val ? 'var(--color-accent)' : 'transparent'}`,
+    cursor: 'pointer', fontFamily: 'inherit',
+    color: activeTab === val ? 'var(--color-accent)' : 'var(--color-muted)',
+    transition: 'color 0.15s, border-color 0.15s',
+  })
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <h1 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--color-text)' }}>Goals &amp; Budgets</h1>
+          <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', marginTop: '0.2rem' }}>
+            {goals.length} goal{goals.length !== 1 ? 's' : ''} · {expenseGoals.length} budgets · {savingsGoals.length} savings
+          </p>
+        </div>
+        <Button variant="primary" onClick={() => setModalOpen(true)}>+ New Goal</Button>
+      </div>
+
+      <Tabs.Root value={activeTab} onValueChange={(v) => setActiveTab(v as 'expense' | 'savings')}>
+        <Tabs.List style={{ display: 'flex', borderBottom: '1px solid var(--color-border)', marginBottom: '1.25rem' }}>
+          <Tabs.Trigger value="expense" style={tabStyle('expense')}>
+            💸 Expense Budgets ({expenseGoals.length})
+          </Tabs.Trigger>
+          <Tabs.Trigger value="savings" style={tabStyle('savings')}>
+            🎯 Savings Goals ({savingsGoals.length})
+          </Tabs.Trigger>
+        </Tabs.List>
+
+        <Tabs.Content value="expense">
+          {expenseGoals.length === 0
+            ? (
+              <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-muted)' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '0.75rem' }}>💸</div>
+                <p style={{ fontSize: '0.9rem' }}>No expense budgets yet</p>
+                <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>Set monthly spending limits to track your expenses</p>
+                <Button variant="primary" size="sm" style={{ marginTop: '1rem' }} onClick={() => setModalOpen(true)}>Create Budget</Button>
+              </div>
+            )
+            : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1rem' }}>
+                {expenseGoals.map((g) => g.type === 'expense' && (
+                  <ExpenseGoalCard
+                    key={g.id}
+                    id={g.id}
+                    name={g.name}
+                    limitAmount={g.limitAmount}
+                    period={g.period}
+                    spent={spending[g.id] ?? 0}
+                    onDelete={deleteGoal}
+                  />
+                ))}
+              </div>
+            )
+          }
+        </Tabs.Content>
+
+        <Tabs.Content value="savings">
+          {savingsGoals.length === 0
+            ? (
+              <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-muted)' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '0.75rem' }}>🎯</div>
+                <p style={{ fontSize: '0.9rem' }}>No savings goals yet</p>
+                <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>Create a goal and track your progress toward it</p>
+                <Button variant="primary" size="sm" style={{ marginTop: '1rem' }} onClick={() => setModalOpen(true)}>Create Goal</Button>
+              </div>
+            )
+            : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1rem' }}>
+                {savingsGoals.map((g) => g.type === 'savings' && (
+                  <SavingsGoalCard
+                    key={g.id}
+                    id={g.id}
+                    name={g.name}
+                    targetAmount={g.targetAmount}
+                    currentAmount={g.currentAmount}
+                    dueDate={g.dueDate ?? null}
+                    onDelete={deleteGoal}
+                  />
+                ))}
+              </div>
+            )
+          }
+        </Tabs.Content>
+      </Tabs.Root>
+
+      <CreateGoalModal open={modalOpen} onClose={() => setModalOpen(false)} onCreate={create} />
+    </div>
+  )
 }

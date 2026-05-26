@@ -1,18 +1,14 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
+import { mysqlTable, varchar, text, timestamp, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
-export const supportTickets = sqliteTable('support_tickets', {
-  id:          text('id').primaryKey().$defaultFn(() => createId()),
-  category:    text('category', {
-    enum: ['general', 'bug', 'platform_request', 'billing', 'other'],
-  }).notNull().default('general'),
-  subject:     text('subject').notNull(),
+export const supportTickets = mysqlTable('support_tickets', {
+  id:          varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  category:    mysqlEnum('category', ['general', 'bug', 'platform_request', 'billing', 'other']).notNull().default('general'),
+  subject:     varchar('subject', { length: 255 }).notNull(),
   description: text('description').notNull(),
-  status:      text('status', {
-    enum: ['open', 'in_progress', 'resolved', 'closed'],
-  }).notNull().default('open'),
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  status:      mysqlEnum('status',   ['open', 'in_progress', 'resolved', 'closed']).notNull().default('open'),
+  createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const SupportFormInput = z.object({

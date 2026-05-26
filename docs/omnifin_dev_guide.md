@@ -2,6 +2,8 @@
 
 > **Who this is for:** The 6-person team building OmniFin. Follow these phases in order. Each phase ends with a checkpoint you can verify before moving on.
 
+> ⚠️ **This guide describes the original build phases (SQLite + Mock-then-Real swap pattern).** The current codebase has since migrated to **MariaDB (Docker)** and a **single-file-per-service** layout — every domain has one `src/main/services/<feature>.ts` exporting an interface + `Database<Feature>Service`. There are no `bankingDb.ts` / `groupCalc.ts` / `Mock*Service` swap classes anymore, and no `USE_REAL_*` env flags. For the current architecture see `docs/technicalReference.md` and `docs/HANDOFF.md`; for the current changelog see `docs/projectStage.md`. The phase ordering and overall workflow below are still useful as a build narrative.
+
 ---
 
 ## Prerequisites
@@ -133,11 +135,23 @@ The `postinstall` hook ensures `better-sqlite3` is rebuilt against Electron's No
 cp .env.example .env
 ```
 
-Create `.env.example`:
+Create `.env.example` with placeholder values only — real credentials live in
+`.env` (gitignored). Both `docker-compose.yml` and `src/main/database.ts`
+require the DB vars to be set, so the app and the DB container fail-fast if a
+fresh checkout still has the placeholders.
 
 ```env
+# MariaDB — provisioned by docker-compose.yml on first start
+DB_HOST=127.0.0.1
+DB_PORT=3310
+DB_USER=<your-db-user>
+DB_PASS=<your-db-password>
+DB_NAME=<your-db-name>
+DB_ROOT_PASSWORD=<your-root-password>
+
+# API keys
 ANTHROPIC_API_KEY=sk-ant-...
-NEWS_API_KEY=...
+FINNHUB_API_KEY=
 ```
 
 Add `.env` to `.gitignore`. **Never commit `.env`.**

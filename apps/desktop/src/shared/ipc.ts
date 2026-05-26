@@ -8,6 +8,8 @@ import type {
   Group,
   CreateGroupInput,
   GroupExpense,
+  GroupExpenseDetail,
+  GroupMember,
   AddExpenseInput,
   MemberBalance,
   NonLiquidAsset,
@@ -28,6 +30,21 @@ import type {
   ForecastPoint,
 } from './schema'
 
+// ── Export types (UC12) ────────────────────────────────────────────────────────
+export type ExportSection = 'transactions' | 'portfolio' | 'assets' | 'goals'
+export type ExportPeriod  = '1m' | '3m' | '6m' | '1y' | 'all'
+
+export type ExportOptions = {
+  format:   'pdf' | 'csv'
+  sections: ExportSection[]
+  period:   ExportPeriod
+}
+
+export type ExportResult = {
+  path:       string
+  cancelled?: boolean
+}
+
 export type IpcAPI = {
   // ── Banking (UC8, UC9) ──────────────────────────────
   'bank:list':         () => Promise<BankAccount[]>
@@ -45,8 +62,10 @@ export type IpcAPI = {
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>
   'group:list':            () => Promise<Group[]>
-  'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<void>
+  'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<GroupMember>
+  'group:getMembers':      (groupId: string) => Promise<GroupMember[]>
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
+  'group:getExpensesDetail': (groupId: string) => Promise<GroupExpenseDetail[]>
   'group:balances':        (groupId: string) => Promise<MemberBalance[]>
   'group:linkTransaction': (groupId: string, transactionId: string, memberIds: string[]) => Promise<GroupExpense>
 
@@ -59,14 +78,18 @@ export type IpcAPI = {
   'agent:process': (data: AgentInput) => Promise<AgentResponse>
 
   // ── News Feed (UC3) ────────────────────────────────
-  'news:feed':           (tags?: string[]) => Promise<NewsArticle[]>
-  'news:autoTags':       () => Promise<string[]>
+  'news:feed':            (tags?: string[]) => Promise<NewsArticle[]>
+  'news:autoTags':        () => Promise<string[]>
   'news:savePreferences': (tags: string[]) => Promise<void>
+  'news:preferences':     () => Promise<NewsPreference>
+  'news:favicon':         (domain: string) => Promise<string>
 
   // ── Goals (UC5, UC11) ──────────────────────────────
-  'goal:create': (data: CreateGoalInput) => Promise<Goal>
-  'goal:list':   () => Promise<Goal[]>
-  'goal:delete': (goalId: string) => Promise<void>
+  'goal:create':      (data: CreateGoalInput) => Promise<Goal>
+  'goal:list':        () => Promise<Goal[]>
+  'goal:delete':      (goalId: string) => Promise<void>
+  'goal:spending':    (goalId: string) => Promise<number>
+  'goal:savingsPlan': (goalId: string) => Promise<SavingsGoal | null>
 
   // ── Categories (UC10) ──────────────────────────────
   'category:list':         () => Promise<Category[]>
@@ -81,9 +104,6 @@ export type IpcAPI = {
   'forecast:liquidity': (period: '1w' | '1m' | '1y') => Promise<ForecastPoint[]>
   'forecast:netWorth':  () => Promise<number>
 
-  // ── News preferences (UC3) ─────────────────────────
-  'news:preferences': () => Promise<NewsPreference>
-
-  // ── Savings plans (UC11) ───────────────────────────
-  'goal:savingsPlan': (goalId: string) => Promise<SavingsGoal | null>
+  // ── Export (UC12) ──────────────────────────────────
+  'export:generate': (options: ExportOptions) => Promise<ExportResult>
 }

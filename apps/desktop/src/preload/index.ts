@@ -20,12 +20,14 @@ const api = {
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
 
   // ── Groups ────────────────────────────────────────────────────────────
-  'group:create':            ipc('group:create'),
-  'group:list':              ipc('group:list'),
-  'group:addMember':         ipc('group:addMember'),
-  'group:addExpense':        ipc('group:addExpense'),
-  'group:balances':          ipc('group:balances'),
-  'group:linkTransaction':   ipc('group:linkTransaction'),
+  'group:create':              ipc('group:create'),
+  'group:list':                ipc('group:list'),
+  'group:addMember':           ipc('group:addMember'),
+  'group:getMembers':          ipc('group:getMembers'),
+  'group:addExpense':          ipc('group:addExpense'),
+  'group:getExpensesDetail':   ipc('group:getExpensesDetail'),
+  'group:balances':            ipc('group:balances'),
+  'group:linkTransaction':     ipc('group:linkTransaction'),
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────
   'asset:add':               ipc('asset:add'),
@@ -40,11 +42,13 @@ const api = {
   'news:autoTags':           ipc('news:autoTags'),
   'news:savePreferences':    ipc('news:savePreferences'),
   'news:preferences':        ipc('news:preferences'),
+  'news:favicon':            ipc('news:favicon'),
 
   // ── Goals ─────────────────────────────────────────────────────────────
   'goal:create':             ipc('goal:create'),
   'goal:list':               ipc('goal:list'),
   'goal:delete':             ipc('goal:delete'),
+  'goal:spending':           ipc('goal:spending'),
   'goal:savingsPlan':        ipc('goal:savingsPlan'),
 
   // ── Categories ────────────────────────────────────────────────────────
@@ -59,6 +63,9 @@ const api = {
   // ── Forecasting ───────────────────────────────────────────────────────
   'forecast:liquidity':      ipc('forecast:liquidity'),
   'forecast:netWorth':       ipc('forecast:netWorth'),
+
+  // ── Export ────────────────────────────────────────────────────────────
+  'export:generate':         ipc('export:generate'),
 }
 
 if (process.contextIsolated) {
