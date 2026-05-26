@@ -11,8 +11,8 @@ export interface GroupService {
   linkTransaction(groupId: string, transactionId: string, memberIds: string[]): Promise<GroupExpense>
 }
 
-interface MemberMeta { id: string; name: string }
-interface InternalExpense {
+export interface MemberMeta { id: string; name: string }
+export interface InternalExpense {
   id:            string
   groupId:       string
   paidById:      string
@@ -25,7 +25,7 @@ interface InternalExpense {
 }
 
 // Greedy debt-simplification: O(n log n), minimises number of transactions.
-function simplifyDebts(
+export function simplifyDebts(
   expenses: InternalExpense[],
   members:  MemberMeta[]
 ): Array<{ from: string; to: string; amount: number }> {

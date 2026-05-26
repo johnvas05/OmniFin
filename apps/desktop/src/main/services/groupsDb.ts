@@ -1,0 +1,212 @@
+import { eq, inArray } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { groups, groupMembers, groupExpenses, expenseSplits } from '../../shared/schema/group'
+import type {
+  Group,
+  GroupMember,
+  GroupExpense,
+  GroupExpenseDetail,
+  MemberBalance,
+  CreateGroupInput,
+  AddExpenseInput,
+} from '../../shared/schema'
+import {
+  simplifyDebts,
+  type GroupService,
+  type MemberMeta,
+  type InternalExpense,
+} from './groupCalc'
+
+function toGroup(row: typeof groups.$inferSelect): Group {
+  return {
+    id:          row.id,
+    name:        row.name,
+    description: row.description ?? undefined,
+  }
+}
+
+export class DatabaseGroupService implements GroupService {
+  async create(input: CreateGroupInput): Promise<Group> {
+    const id = createId()
+    await db.insert(groups).values({
+      id,
+      name:        input.name,
+      description: input.description ?? null,
+    })
+    return { id, name: input.name, description: input.description }
+  }
+
+  async list(): Promise<Group[]> {
+    const rows = await db.select().from(groups)
+    return rows.map(toGroup)
+  }
+
+  async addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember> {
+    const id = createId()
+    await db.insert(groupMembers).values({ id, groupId, name, isDummy })
+    return { id, name, isDummy }
+  }
+
+  async getMembers(groupId: string): Promise<GroupMember[]> {
+    const rows = await db
+      .select()
+      .from(groupMembers)
+      .where(eq(groupMembers.groupId, groupId))
+    return rows.map((r) => ({ id: r.id, name: r.name, isDummy: r.isDummy }))
+  }
+
+  async addExpense(input: AddExpenseInput): Promise<GroupExpense> {
+    const perHead = Math.round((input.amount / input.splitAmong.length) * 100) / 100
+    const currency = input.currency ?? 'EUR'
+    const date     = input.date ?? new Date()
+    const id       = createId()
+
+    await db.insert(groupExpenses).values({
+      id,
+      groupId:       input.groupId,
+      paidById:      input.paidById,
+      amount:        input.amount,
+      currency,
+      description:   input.description,
+      date,
+      transactionId: input.transactionId ?? null,
+    })
+
+    if (input.splitAmong.length > 0) {
+      await db.insert(expenseSplits).values(
+        input.splitAmong.map((memberId) => ({
+          id:        createId(),
+          expenseId: id,
+          memberId,
+          amount:    perHead,
+          isPaid:    false,
+        })),
+      )
+    }
+
+    return {
+      id,
+      groupId:       input.groupId,
+      paidById:      input.paidById,
+      amount:        input.amount,
+      currency,
+      description:   input.description,
+      date,
+      transactionId: input.transactionId,
+    }
+  }
+
+  async getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]> {
+    const [members, expenses] = await Promise.all([
+      db.select().from(groupMembers).where(eq(groupMembers.groupId, groupId)),
+      db.select().from(groupExpenses).where(eq(groupExpenses.groupId, groupId)),
+    ])
+
+    if (expenses.length === 0) return []
+
+    const splits = await db
+      .select()
+      .from(expenseSplits)
+      .where(inArray(expenseSplits.expenseId, expenses.map((e) => e.id)))
+
+    const memberName = new Map(members.map((m) => [m.id, m.name]))
+    const splitsByExpense = new Map<string, typeof splits>()
+    for (const s of splits) {
+      const list = splitsByExpense.get(s.expenseId) ?? []
+      list.push(s)
+      splitsByExpense.set(s.expenseId, list)
+    }
+
+    return expenses.map((exp) => ({
+      id:            exp.id,
+      groupId:       exp.groupId,
+      paidById:      exp.paidById,
+      paidByName:    memberName.get(exp.paidById) ?? exp.paidById,
+      amount:        exp.amount,
+      currency:      exp.currency,
+      description:   exp.description,
+      date:          exp.date,
+      transactionId: exp.transactionId ?? undefined,
+      splitAmong:    (splitsByExpense.get(exp.id) ?? []).map((s) => ({
+        memberId:   s.memberId,
+        memberName: memberName.get(s.memberId) ?? s.memberId,
+        amount:     s.amount,
+      })),
+    }))
+  }
+
+  async getBalances(groupId: string): Promise<MemberBalance[]> {
+    const [members, expenses] = await Promise.all([
+      db.select().from(groupMembers).where(eq(groupMembers.groupId, groupId)),
+      db.select().from(groupExpenses).where(eq(groupExpenses.groupId, groupId)),
+    ])
+
+    const splits = expenses.length === 0
+      ? []
+      : await db
+          .select()
+          .from(expenseSplits)
+          .where(inArray(expenseSplits.expenseId, expenses.map((e) => e.id)))
+
+    const splitsByExpense = new Map<string, Array<{ memberId: string; amount: number }>>()
+    for (const s of splits) {
+      const list = splitsByExpense.get(s.expenseId) ?? []
+      list.push({ memberId: s.memberId, amount: s.amount })
+      splitsByExpense.set(s.expenseId, list)
+    }
+
+    const memberMeta: MemberMeta[] = members.map((m) => ({ id: m.id, name: m.name }))
+    const internal: InternalExpense[] = expenses.map((exp) => ({
+      id:            exp.id,
+      groupId:       exp.groupId,
+      paidById:      exp.paidById,
+      amount:        exp.amount,
+      currency:      exp.currency,
+      description:   exp.description,
+      date:          exp.date,
+      transactionId: exp.transactionId ?? undefined,
+      splits:        splitsByExpense.get(exp.id) ?? [],
+    }))
+
+    const debts = simplifyDebts(internal, memberMeta)
+
+    return memberMeta.map((m) => {
+      const owes = debts
+        .filter((d) => d.from === m.id)
+        .map((d) => ({
+          to:     d.to,
+          toName: memberMeta.find((x) => x.id === d.to)?.name ?? d.to,
+          amount: d.amount,
+        }))
+      const isOwed = debts
+        .filter((d) => d.to === m.id)
+        .map((d) => ({
+          from:     d.from,
+          fromName: memberMeta.find((x) => x.id === d.from)?.name ?? d.from,
+          amount:   d.amount,
+        }))
+      const netBalance =
+        isOwed.reduce((s, x) => s + x.amount, 0) -
+        owes.reduce((s, x) => s + x.amount, 0)
+
+      return { memberId: m.id, memberName: m.name, owes, isOwed, netBalance }
+    })
+  }
+
+  async linkTransaction(
+    groupId: string,
+    transactionId: string,
+    memberIds: string[],
+  ): Promise<GroupExpense> {
+    return this.addExpense({
+      groupId,
+      paidById:      memberIds[0] ?? '',
+      amount:        0,
+      currency:      'EUR',
+      description:   'Linked transaction',
+      splitAmong:    memberIds,
+      transactionId,
+    })
+  }
+}

@@ -1,4 +1,5 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { categories, merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { Category, AssignCategoryInput, CreateCategoryInput } from '../../shared/schema'
@@ -22,22 +23,18 @@ async function seedDefaults(): Promise<void> {
   if (existing.length > 0) return
 
   for (const cat of DEFAULT_CATEGORIES) {
-    const [inserted] = await db
-      .insert(categories)
-      .values({ name: cat.name, icon: cat.icon, isCustom: false })
-      .returning()
-    if (!inserted) continue
+    const id = createId()
+    await db.insert(categories).values({ id, name: cat.name, icon: cat.icon, isCustom: false })
 
     for (const key of cat.merchantKeys) {
       await db
         .insert(merchantMappings)
-        .values({ merchantKey: key, categoryId: inserted.id })
-        .onConflictDoNothing()
+        .ignore()
+        .values({ id: createId(), merchantKey: key, categoryId: id })
     }
   }
 }
 
-// ── DB-backed CategoryService ─────────────────────────────────────────────────
 export class DatabaseCategoryService implements CategoryService {
   private seeded = false
 
@@ -56,7 +53,6 @@ export class DatabaseCategoryService implements CategoryService {
     await this.ensureSeeded()
 
     if (input.bulkByMerchant) {
-      // Find merchant name from the transaction, then update all matching rows
       const [txRow] = await db
         .select({ merchant: transactions.merchant })
         .from(transactions)
@@ -66,8 +62,8 @@ export class DatabaseCategoryService implements CategoryService {
         const key = txRow.merchant.toLowerCase().split(' ')[0] ?? txRow.merchant.toLowerCase()
         await db
           .insert(merchantMappings)
-          .values({ merchantKey: key, categoryId: input.categoryId })
-          .onConflictDoUpdate({ target: merchantMappings.merchantKey, set: { categoryId: input.categoryId } })
+          .values({ id: createId(), merchantKey: key, categoryId: input.categoryId })
+          .onDuplicateKeyUpdate({ set: { categoryId: input.categoryId } })
         await db
           .update(transactions)
           .set({ categoryId: input.categoryId, status: 'categorized' })
@@ -84,10 +80,11 @@ export class DatabaseCategoryService implements CategoryService {
 
   async create(input: CreateCategoryInput): Promise<Category> {
     await this.ensureSeeded()
-    const [row] = await db
+    const id = createId()
+    await db
       .insert(categories)
-      .values({ name: input.name, icon: input.icon ?? null, isCustom: true })
-      .returning()
+      .values({ id, name: input.name, icon: input.icon ?? null, isCustom: true })
+    const [row] = await db.select().from(categories).where(eq(categories.id, id)).limit(1)
     if (!row) throw new Error('Failed to create category')
     return row
   }
@@ -97,18 +94,20 @@ export class DatabaseCategoryService implements CategoryService {
     const key = merchant.toLowerCase().split(' ')[0] ?? merchant.toLowerCase()
     await db
       .insert(merchantMappings)
-      .values({ merchantKey: key, categoryId })
-      .onConflictDoUpdate({ target: merchantMappings.merchantKey, set: { categoryId } })
-    const result = await db
+      .values({ id: createId(), merchantKey: key, categoryId })
+      .onDuplicateKeyUpdate({ set: { categoryId } })
+    const [row] = await db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(transactions)
+      .where(eq(transactions.merchant, merchant))
+    await db
       .update(transactions)
       .set({ categoryId, status: 'categorized' })
       .where(eq(transactions.merchant, merchant))
-    return result.changes ?? 1
+    return Number(row?.n ?? 0)
   }
 
   autoMatch(_merchant: string): string | null {
-    // Sync lookup is not viable for the DB service; the banking service handles
-    // async auto-match via withAutoCategory() using the merchant_mappings table.
     return null
   }
 

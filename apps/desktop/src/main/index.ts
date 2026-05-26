@@ -1,10 +1,13 @@
+// Load .env BEFORE any module that reads process.env at import time (database.ts).
+// ESM hoists imports, so side-effect import runs before subsequent imports execute.
+import 'dotenv/config'
+
 import { app, shell, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import dotenv from 'dotenv'
 import icon from '../../resources/icon.png?asset'
 
-import { runMigrations } from './database'
+import { runMigrations, waitForDatabase } from './database'
 import { registerAllHandlers } from './ipc'
 
 // ── UC9 / UC10 — Banking & Categories (DB-backed, owned by this team) ─────────
@@ -14,7 +17,6 @@ import { DatabaseCategoryService } from './services/categoriesDb'
 
 // ── Other UCs — swap Mock → Real when the owning team is ready ────────────────
 // UC2  Portfolio:   replace MockPortfolioService  with a real brokerage API client
-// UC1  Groups:      replace MockGroupService      with a persistence-backed service
 // UC3  News:        replace MockNewsService        with a real RSS / news API client
 // UC4  Assets:      replace MockAssetService       with a real valuation service
 // UC5  Goals:       replace MockGoalsService       with a DB-backed goals service
@@ -22,7 +24,7 @@ import { DatabaseCategoryService } from './services/categoriesDb'
 // UC7  Agent:       already real when ANTHROPIC_API_KEY is set (see below)
 // UC8  Forecasting: replace MockLiquidityService   with a real forecast engine
 import { MockPortfolioService } from './services/portfolio'
-import { MockGroupService }     from './services/groupCalc'
+import { DatabaseGroupService } from './services/groupsDb'
 import { AgentService, MockAgentService } from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
 import { MockGoalsService }     from './services/goals'
@@ -31,8 +33,6 @@ import { MockPriceCheckService } from './services/priceCheck'
 import { MockAssetService }     from './services/assets'
 import { MockSupportService }   from './services/support'
 import { ReportExportService }  from './services/export'
-
-dotenv.config()
 
 // ── Service selection ─────────────────────────────────────────────────────────
 // Each flag can be set in the .env file at the repo root.
@@ -95,18 +95,24 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.omnifin')
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // Run DB migrations before registering handlers
+  // Wait for MariaDB (Docker may still be coming up), then migrate.
   try {
-    runMigrations()
+    console.log('[DB] waiting for MariaDB...')
+    await waitForDatabase()
+    console.log('[DB] connected; running migrations')
+    await runMigrations()
+    console.log('[DB] migrations applied')
   } catch (err) {
-    console.warn('[DB] Migration warning (safe to ignore on first run if drizzle folder missing):', err)
+    console.error('[DB] startup failed:', err)
+    app.quit()
+    return
   }
 
   // ── Wire up services ────────────────────────────────────────────────────────
@@ -131,7 +137,7 @@ app.whenReady().then(() => {
   registerAllHandlers({
     banking,
     portfolio,
-    groups:     new MockGroupService(),
+    groups:     new DatabaseGroupService(),
     agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),

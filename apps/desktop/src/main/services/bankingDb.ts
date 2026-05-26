@@ -1,4 +1,5 @@
 import { eq, sql, desc } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { bankAccounts } from '../../shared/schema/bank'
 import { merchantMappings, transactions } from '../../shared/schema/transaction'
@@ -95,7 +96,7 @@ function mapRow(row: TxRow): Transaction {
 // Seed generated transactions into the DB — preserves any existing categoryId/status
 async function seedTransactions(generated: Transaction[]): Promise<void> {
   for (const t of generated) {
-    await db.insert(transactions).values({
+    await db.insert(transactions).ignore().values({
       id:          t.id,
       accountId:   t.accountId,
       amount:      t.amount,
@@ -104,7 +105,7 @@ async function seedTransactions(generated: Transaction[]): Promise<void> {
       description: t.description ?? null,
       status:      'pending',
       date:        t.date,
-    }).onConflictDoNothing()
+    })
   }
 }
 
@@ -137,29 +138,27 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async connect(input: ConnectBankInput): Promise<BankAccount> {
-    const [row] = await db
-      .insert(bankAccounts)
-      .values({
-        bankName: input.bankName,
-        iban:     input.iban,
-        balance:  input.initialBalance ?? 0,
-        currency: input.currency ?? 'EUR',
-        label:    input.label ?? null,
-      })
-      .returning()
-    if (!row) throw new Error('Failed to insert bank account')
+    const id = createId()
+    await db.insert(bankAccounts).values({
+      id,
+      bankName: input.bankName,
+      iban:     input.iban,
+      balance:  input.initialBalance ?? 0,
+      currency: input.currency ?? 'EUR',
+      label:    input.label ?? null,
+    })
     return {
-      id:       row.id,
-      bankName: row.bankName,
-      iban:     row.iban,
-      balance:  row.balance,
-      currency: row.currency,
-      label:    row.label ?? undefined,
+      id,
+      bankName: input.bankName,
+      iban:     input.iban,
+      balance:  input.initialBalance ?? 0,
+      currency: input.currency ?? 'EUR',
+      label:    input.label,
     }
   }
 
   async getTransactions(accountId: string): Promise<Transaction[]> {
-    // Seed deterministic mock transactions — onConflictDoNothing preserves existing state
+    // Seed deterministic mock transactions — INSERT IGNORE preserves any existing categoryId/status
     await seedTransactions(generateMockTransactions(accountId))
     const rows = await db
       .select()
