@@ -25,6 +25,7 @@ export default function Modal({ open, onClose, title, children, width = 480 }: M
           }}
         />
         <Dialog.Content
+          aria-describedby={undefined}
           style={{
             position: 'fixed',
             top: '50%',
