@@ -10,48 +10,29 @@ import icon from '../../resources/icon.png?asset'
 import { runMigrations, waitForDatabase } from './database'
 import { registerAllHandlers } from './ipc'
 
-// ── UC9 / UC10 — Banking & Categories (DB-backed, owned by this team) ─────────
-import { MockBankingService }    from './services/banking'
-import { DatabaseBankingService } from './services/bankingDb'
-import { DatabaseCategoryService } from './services/categoriesDb'
+// ── DB-backed services (one per feature; all share the pool in database.ts) ──
+import { DatabaseBankingService }   from './services/banking'
+import { DatabaseCategoryService }  from './services/categories'
+import { DatabaseGroupService }     from './services/groups'
+import { DatabasePortfolioService } from './services/portfolio'
+import { DatabaseGoalsService }     from './services/goals'
+import { DatabaseAssetService }     from './services/assets'
+import { DatabaseSupportService }   from './services/support'
 
-// ── Other UCs — swap Mock → Real when the owning team is ready ────────────────
-// UC2  Portfolio:   replace MockPortfolioService  with a real brokerage API client
-// UC3  News:        replace MockNewsService        with a real RSS / news API client
-// UC4  Assets:      replace MockAssetService       with a real valuation service
-// UC5  Goals:       replace MockGoalsService       with a DB-backed goals service
-// UC6  Support:     DatabaseSupportService — tickets persisted in SQLite
-// UC7  Agent:       already real when ANTHROPIC_API_KEY is set (see below)
-// UC8  Forecasting: replace MockLiquidityService   with a real forecast engine
-import { MockPortfolioService } from './services/portfolio'
-import { DatabaseGroupService } from './services/groupsDb'
-import { AgentService, MockAgentService } from './services/agent'
+// ── Non-DB services ──────────────────────────────────────────────────────────
+// UC3 News        — fed by Finnhub API; MockNewsService is the offline fallback.
+// UC7 Agent       — Anthropic-backed when ANTHROPIC_API_KEY is set; mock otherwise.
+// UC8 Forecasting — procedural; reads real balances via DatabaseBankingService.
+// UC4 Price check — procedural (synthetic comparisons).
+import { AgentService, MockAgentService }      from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
-import { DatabaseGoalsService } from './services/goalsDb'
-import { MockLiquidityService } from './services/liquidity'
-import { MockPriceCheckService } from './services/priceCheck'
-import { MockAssetService }     from './services/assets'
-import { DatabaseSupportService } from './services/supportDb'
-import { ReportExportService }  from './services/export'
+import { MockLiquidityService }                from './services/liquidity'
+import { MockPriceCheckService }               from './services/priceCheck'
+import { ReportExportService }                 from './services/export'
 
-// ── Service selection ─────────────────────────────────────────────────────────
-// Each flag can be set in the .env file at the repo root.
-// The pattern is always the same:
-//   1. Implement the service interface (e.g. BankingService in services/banking.ts)
-//   2. Set the .env flag to 'true'
-//   3. Import your implementation and swap it in below — nothing else changes.
-//
-// Flag                   Controls
-// USE_REAL_BANKING=true  → swap DatabaseBankingService for a live open-banking client
-// USE_REAL_PORTFOLIO=true → swap MockPortfolioService   for a brokerage API client
-// USE_REAL_NEWS=true      → swap MockNewsService         for a live RSS/news feed
-//
 const env = {
-  useRealBanking:   process.env['USE_REAL_BANKING']   === 'true',
-  useRealPortfolio: process.env['USE_REAL_PORTFOLIO'] === 'true',
-  useRealNews:      process.env['USE_REAL_NEWS']       === 'true',
-  anthropicApiKey:  process.env['ANTHROPIC_API_KEY'],
-  finnhubApiKey:    process.env['FINNHUB_API_KEY'],
+  anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
+  finnhubApiKey:   process.env['FINNHUB_API_KEY'],
 }
 
 function createWindow(): void {
@@ -116,23 +97,24 @@ app.whenReady().then(async () => {
   }
 
   // ── Wire up services ────────────────────────────────────────────────────────
-  // DatabaseBankingService is the default — accounts persist in SQLite and
-  // transactions are generated deterministically from accountId.
-  // Set USE_REAL_BANKING=true in .env to swap in a live open-banking client.
-  const banking = env.useRealBanking
-    ? (() => { throw new Error('Real banking service not yet implemented — see services/banking.ts') })()
-    : new DatabaseBankingService()
+  // Every domain (except news/agent/price-check) is DB-backed: each Database*
+  // service in services/*.ts reads and writes its own table(s) via the pool
+  // in database.ts. App actions (connect bank, create goal, add asset, …)
+  // persist; reload / restart and the data is still there.
+  const banking   = new DatabaseBankingService()
+  const portfolio = new DatabasePortfolioService()
+  const goals     = new DatabaseGoalsService()
+  const assets    = new DatabaseAssetService()
 
   if (is.dev) {
-    console.log('[services] banking   =', env.useRealBanking   ? 'REAL' : 'DB mock')
-    console.log('[services] portfolio =', env.useRealPortfolio ? 'REAL' : 'mock')
-    console.log('[services] news      =', env.finnhubApiKey     ? 'Finnhub' : 'mock')
-    console.log('[services] agent     =', env.anthropicApiKey   ? 'REAL' : 'mock')
+    console.log('[services] banking   = DB')
+    console.log('[services] portfolio = DB')
+    console.log('[services] goals     = DB')
+    console.log('[services] assets    = DB')
+    console.log('[services] support   = DB')
+    console.log('[services] news      =', env.finnhubApiKey   ? 'Finnhub' : 'mock')
+    console.log('[services] agent     =', env.anthropicApiKey ? 'REAL'    : 'mock')
   }
-
-  const portfolio  = new MockPortfolioService()
-  const goals      = new DatabaseGoalsService()
-  const assets     = new MockAssetService()
 
   registerAllHandlers({
     banking,
@@ -142,7 +124,7 @@ app.whenReady().then(async () => {
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
     goals,
-    liquidity:  new MockLiquidityService(new MockBankingService()),
+    liquidity:  new MockLiquidityService(banking),
     priceCheck: new MockPriceCheckService(),
     assets,
     support:    new DatabaseSupportService(),
