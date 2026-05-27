@@ -176,8 +176,8 @@ docker exec -i omnifin-mariadb mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" < se
 - **UC4 Assets** — implement real price comparison logic (currently returns mock comparison data)
 
 ### Low priority / polish
-- **IBAN validation** — currently length-only; add checksum verification (ISO 7064 MOD-97-10)
-- **Error boundaries** — renderer has no global error boundary; unhandled IPC rejections surface as blank screens
+- ~~**IBAN validation**~~ — **Done.** `validateIbanChecksum()` (ISO 7064 MOD-97-10) exported from `shared/schema/bank.ts`; used in both the Zod `ConnectBankInput` refine and the `validateIban()` UI function in `Accounts.tsx`.
+- ~~**Error boundaries**~~ — **Done.** `ErrorBoundary` class component wraps `<App>` in `main.tsx`; unhandled renderer errors show a styled error screen instead of a blank page.
 
 ---
 

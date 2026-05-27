@@ -2,6 +2,21 @@ import { mysqlTable, varchar, double, timestamp } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
+// ── ISO 7064 MOD-97-10 checksum (RFC 3166 / ECBS) ────────────────────────────
+// Moves the first 4 chars to the end, converts letters to digits (A=10…Z=35),
+// then verifies the resulting number mod 97 equals 1.
+export function validateIbanChecksum(iban: string): boolean {
+  const upper = iban.replace(/\s+/g, '').toUpperCase()
+  if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(upper)) return false
+  const rearranged = upper.slice(4) + upper.slice(0, 4)
+  const numeric    = rearranged.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))
+  let remainder    = BigInt(0)
+  for (const ch of numeric) {
+    remainder = (remainder * 10n + BigInt(parseInt(ch, 10))) % 97n
+  }
+  return remainder === 1n
+}
+
 export const bankAccounts = mysqlTable('bank_accounts', {
   id:        varchar('id',         { length: 32 }).primaryKey().$defaultFn(() => createId()),
   bankName:  varchar('bank_name',  { length: 255 }).notNull(),
@@ -23,7 +38,10 @@ export const BankAccountSchema = z.object({
 
 export const ConnectBankInput = z.object({
   bankName:       z.string().min(1),
-  iban:           z.string().min(15).max(34),
+  iban:           z.string().min(15).max(34).refine(
+    validateIbanChecksum,
+    { message: 'Invalid IBAN — checksum verification failed (ISO 7064 MOD-97-10)' }
+  ),
   initialBalance: z.number().optional(),
   currency:       z.string().default('EUR'),
   label:          z.string().optional(),
