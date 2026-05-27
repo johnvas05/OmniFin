@@ -81,8 +81,8 @@ The core application shell and all foundational infrastructure are complete. Thr
 | UC2 | Investment Portfolios | Stub | Mock service | Stub page |
 | UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
 | UC4 | Non-Liquid Assets | Stub | Mock service | Stub page |
-| UC5 | Expense Reduction Goals | Stub | Mock service | Stub page |
-| UC6 | Support / Help Center | Stub | Mock service | Form UI exists |
+| UC5 | Expense Reduction Goals | **Complete** | MariaDB (real spending from transactions) | Complete |
+| UC6 | Support / Help Center | **Complete** | MariaDB (real) | Submit + My Tickets tabs |
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
 | UC8 | Financial Profile / Dashboard | Partial | Mock forecast + real banking | Layout complete, some real data |
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard complete |
@@ -107,7 +107,6 @@ All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `de
 ## What Needs Doing to Reach Production
 
 ### High priority
-- **UC5 Goals** — wire spending threshold checks against real transaction data
 - **UC8 Dashboard** — replace mock liquidity forecast with real calculation from actual transactions
 - **UC11 Obligations** — implement savings plan CRUD and virtual balance reservation
 
@@ -117,7 +116,6 @@ All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `de
 - **UC4 Assets** — implement real price comparison logic (currently returns mock comparison data)
 
 ### Low priority / polish
-- **UC6 Support** — route support tickets to a real backend (Zendesk, email, etc.)
 - **IBAN validation** — currently length-only; add checksum verification (ISO 7064 MOD-97-10)
 - **Error boundaries** — renderer has no global error boundary; unhandled IPC rejections surface as blank screens
 

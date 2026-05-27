@@ -20,18 +20,18 @@ import { DatabaseCategoryService } from './services/categoriesDb'
 // UC3  News:        replace MockNewsService        with a real RSS / news API client
 // UC4  Assets:      replace MockAssetService       with a real valuation service
 // UC5  Goals:       replace MockGoalsService       with a DB-backed goals service
-// UC6  Support:     replace MockSupportService     with a ticketing API (e.g. Zendesk)
+// UC6  Support:     DatabaseSupportService — tickets persisted in SQLite
 // UC7  Agent:       already real when ANTHROPIC_API_KEY is set (see below)
 // UC8  Forecasting: replace MockLiquidityService   with a real forecast engine
 import { MockPortfolioService } from './services/portfolio'
 import { DatabaseGroupService } from './services/groupsDb'
 import { AgentService, MockAgentService } from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
-import { MockGoalsService }     from './services/goals'
+import { DatabaseGoalsService } from './services/goalsDb'
 import { MockLiquidityService } from './services/liquidity'
 import { MockPriceCheckService } from './services/priceCheck'
 import { MockAssetService }     from './services/assets'
-import { MockSupportService }   from './services/support'
+import { DatabaseSupportService } from './services/supportDb'
 import { ReportExportService }  from './services/export'
 
 // ── Service selection ─────────────────────────────────────────────────────────
@@ -131,7 +131,7 @@ app.whenReady().then(async () => {
   }
 
   const portfolio  = new MockPortfolioService()
-  const goals      = new MockGoalsService()
+  const goals      = new DatabaseGoalsService()
   const assets     = new MockAssetService()
 
   registerAllHandlers({
@@ -145,7 +145,7 @@ app.whenReady().then(async () => {
     liquidity:  new MockLiquidityService(new MockBankingService()),
     priceCheck: new MockPriceCheckService(),
     assets,
-    support:    new MockSupportService(),
+    support:    new DatabaseSupportService(),
     export:     new ReportExportService(banking, portfolio, assets, goals),
   })
 

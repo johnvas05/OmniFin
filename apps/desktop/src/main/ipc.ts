@@ -116,6 +116,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── Support ───────────────────────────────────────────────────────────────
   handle('support:submit', (data) => deps.support.submit(data))
+  handle('support:list',   ()     => deps.support.list())
 
   // ── Forecasting ───────────────────────────────────────────────────────────
   handle('forecast:liquidity', (period) => deps.liquidity.forecast(period as '1w' | '1m' | '1y'))
