@@ -11,6 +11,7 @@ const api = {
   'bank:connect':            ipc('bank:connect'),
   'bank:delete':             ipc('bank:delete'),
   'bank:transactions':       ipc('bank:transactions'),
+  'bank:allTransactions':    ipc('bank:allTransactions'),
   'bank:sync':               ipc('bank:sync'),
   'bank:totalBalance':       ipc('bank:totalBalance'),
 

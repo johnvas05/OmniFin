@@ -121,7 +121,7 @@ app.whenReady().then(async () => {
   registerAllHandlers({
     banking,
     portfolio,
-    groups:     new DatabaseGroupService(),
+    groups:     new DatabaseGroupService(banking),
     agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
