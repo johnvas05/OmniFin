@@ -1,9 +1,9 @@
 import { eq, and, gte, sql } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
-import { savingsGoals, expenseGoals } from '../../shared/schema/goal'
+import { savingsGoals, expenseGoals, savingsPlans } from '../../shared/schema/goal'
 import { transactions } from '../../shared/schema/transaction'
-import type { Goal, CreateGoalInput, SavingsGoal } from '../../shared/schema'
+import type { Goal, CreateGoalInput, SavingsGoal, CreateObligationInput, ObligationWithGoal } from '../../shared/schema'
 
 export interface GoalsService {
   create(input: CreateGoalInput): Promise<Goal>
@@ -11,6 +11,12 @@ export interface GoalsService {
   delete(goalId: string): Promise<void>
   getSavingsPlan(goalId: string): Promise<SavingsGoal | null>
   getSpending(goalId: string): Promise<number>
+  // UC11 – savings plan obligations
+  createObligation(input: CreateObligationInput): Promise<SavingsGoal>
+  listObligations(goalId: string): Promise<SavingsGoal[]>
+  listAllObligations(): Promise<ObligationWithGoal[]>
+  reserveAmount(planId: string, amount: number): Promise<void>
+  deleteObligation(planId: string): Promise<void>
 }
 
 type SavingsRow = typeof savingsGoals.$inferSelect
@@ -151,5 +157,101 @@ export class DatabaseGoalsService implements GoalsService {
       progress,
       recurring:      false,
     }
+  }
+
+  // ── UC11: Savings-plan obligation CRUD ─────────────────────────────────────
+
+  async createObligation(input: CreateObligationInput): Promise<SavingsGoal> {
+    const id     = createId()
+    const months = Math.max(
+      1,
+      (input.dueDate.getFullYear() - input.startDate.getFullYear()) * 12 +
+        (input.dueDate.getMonth() - input.startDate.getMonth()),
+    )
+    const monthlyAmount = Math.round((input.amount / months) * 100) / 100
+
+    await db.insert(savingsPlans).values({
+      id,
+      goalId:         input.goalId,
+      amount:         input.amount,
+      startDate:      input.startDate,
+      dueDate:        input.dueDate,
+      monthlyAmount,
+      reservedAmount: 0,
+      progress:       0,
+      recurring:      input.recurring ?? false,
+    })
+
+    return {
+      id,
+      goalId:         input.goalId,
+      amount:         input.amount,
+      startDate:      input.startDate,
+      dueDate:        input.dueDate,
+      monthlyAmount,
+      reservedAmount: 0,
+      progress:       0,
+      recurring:      input.recurring ?? false,
+    }
+  }
+
+  async listObligations(goalId: string): Promise<SavingsGoal[]> {
+    const rows = await db
+      .select()
+      .from(savingsPlans)
+      .where(eq(savingsPlans.goalId, goalId))
+      .orderBy(savingsPlans.dueDate)
+    return rows.map((r) => ({
+      id:             r.id,
+      goalId:         r.goalId,
+      amount:         r.amount,
+      startDate:      r.startDate,
+      dueDate:        r.dueDate,
+      monthlyAmount:  r.monthlyAmount,
+      reservedAmount: r.reservedAmount,
+      progress:       r.progress,
+      recurring:      r.recurring,
+    }))
+  }
+
+  async listAllObligations(): Promise<ObligationWithGoal[]> {
+    const rows = await db
+      .select({
+        id:             savingsPlans.id,
+        goalId:         savingsPlans.goalId,
+        amount:         savingsPlans.amount,
+        startDate:      savingsPlans.startDate,
+        dueDate:        savingsPlans.dueDate,
+        monthlyAmount:  savingsPlans.monthlyAmount,
+        reservedAmount: savingsPlans.reservedAmount,
+        progress:       savingsPlans.progress,
+        recurring:      savingsPlans.recurring,
+        goalName:       savingsGoals.name,
+      })
+      .from(savingsPlans)
+      .innerJoin(savingsGoals, eq(savingsPlans.goalId, savingsGoals.id))
+      .orderBy(savingsPlans.dueDate)
+    return rows
+  }
+
+  async reserveAmount(planId: string, amount: number): Promise<void> {
+    const [row] = await db
+      .select()
+      .from(savingsPlans)
+      .where(eq(savingsPlans.id, planId))
+      .limit(1)
+    if (!row) return
+
+    const newReserved = Math.min(row.reservedAmount + amount, row.amount)
+    const newProgress = Math.round((newReserved / row.amount) * 100)
+
+    await db
+      .update(savingsPlans)
+      .set({ reservedAmount: newReserved, progress: newProgress })
+      .where(eq(savingsPlans.id, planId))
+  }
+
+  async deleteObligation(planId: string): Promise<void> {
+    await db.delete(savingsPlans).where(eq(savingsPlans.id, planId))
   }
 }

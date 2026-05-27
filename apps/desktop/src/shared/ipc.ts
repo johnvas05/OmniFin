@@ -23,6 +23,8 @@ import type {
   Goal,
   CreateGoalInput,
   SavingsGoal,
+  CreateObligationInput,
+  ObligationWithGoal,
   Category,
   AssignCategoryInput,
   CreateCategoryInput,
@@ -90,12 +92,19 @@ export type IpcAPI = {
   'news:preferences':     () => Promise<NewsPreference>
   'news:favicon':         (domain: string) => Promise<string>
 
-  // ── Goals (UC5, UC11) ──────────────────────────────
+  // ── Goals (UC5) ────────────────────────────────────
   'goal:create':      (data: CreateGoalInput) => Promise<Goal>
   'goal:list':        () => Promise<Goal[]>
   'goal:delete':      (goalId: string) => Promise<void>
   'goal:spending':    (goalId: string) => Promise<number>
   'goal:savingsPlan': (goalId: string) => Promise<SavingsGoal | null>
+
+  // ── Obligations (UC11) ─────────────────────────────
+  'obligation:create':  (data: CreateObligationInput) => Promise<SavingsGoal>
+  'obligation:list':    (goalId: string) => Promise<SavingsGoal[]>
+  'obligation:listAll': () => Promise<ObligationWithGoal[]>
+  'obligation:reserve': (planId: string, amount: number) => Promise<void>
+  'obligation:delete':  (planId: string) => Promise<void>
 
   // ── Categories (UC10) ──────────────────────────────
   'category:list':         () => Promise<Category[]>

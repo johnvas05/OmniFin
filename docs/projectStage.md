@@ -1,16 +1,32 @@
 # OmniFin — Project Stage
 
-> Last updated: 2026-05-27 (evening)
+> Last updated: 2026-05-27 (night)
 
 ---
 
 ## Current Stage: Late Feature Development
 
-The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, non-liquid assets, groups, support tickets — is now DB-backed. The liquidity forecast and net-worth calculation are driven by real transaction and asset data. The remaining non-DB services are news (live from Finnhub) and the agent (Anthropic-backed when an API key is set). The DB is pre-seeded with representative demo data via `seeds/mock-data.sql`.
+The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, savings-plan obligations, non-liquid assets, groups, support tickets — is now DB-backed. The liquidity forecast and net-worth calculation are driven by real transaction and asset data. The remaining non-DB services are news (live from Finnhub) and the agent (Anthropic-backed when an API key is set). The DB is pre-seeded with representative demo data via `seeds/mock-data.sql`.
 
 ---
 
-## Latest Changes (session — 2026-05-27, evening)
+## Latest Changes (session — 2026-05-27, night)
+
+### UC11 Financial Obligation Planning — complete
+
+| Change | Detail |
+|---|---|
+| Schema — `CreateObligationInput` | New Zod schema in `shared/schema/goal.ts`: `{ goalId, amount, startDate, dueDate, recurring }`. `monthlyAmount` is derived server-side from `amount / months`. |
+| Schema — `ObligationWithGoal` | `SavingsPlanSchema` extended with `goalName: string` for joined reads. Both types exported from `shared/schema`. |
+| IPC channels (×5) | `obligation:create`, `obligation:list`, `obligation:listAll`, `obligation:reserve`, `obligation:delete` added to `shared/ipc.ts`, wired in `main/ipc.ts`, and exposed in `preload/index.ts`. |
+| `DatabaseGoalsService` — 5 new methods | `createObligation` inserts into `savings_plans` with derived `monthlyAmount`; `listObligations` returns plans for one goal; `listAllObligations` does an inner JOIN to `savings_goals` for the goal name; `reserveAmount` clamps to the plan total and recomputes `progress`; `deleteObligation` removes by `planId`. |
+| Goals page — Obligations tab | Third tab "🔒 Obligations" added to the Goals page. Shows an `ObligationCard` per plan (goal name, progress bar, reserved/total, monthly amount, due date, recurring badge, overdue state). Reserve-amount inline modal on each card. `CreateObligationModal` lets user pick a savings goal, enter amount/dates/recurring; creates the plan and refreshes the list. |
+
+**Files changed:** `src/shared/schema/goal.ts`, `src/shared/ipc.ts`, `src/main/services/goals.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/renderer/src/pages/Goals.tsx`.
+
+---
+
+## Earlier Changes (session — 2026-05-27, evening)
 
 ### UC5, UC6, UC8 completed; DB seeded
 
@@ -140,7 +156,7 @@ The core application shell and all foundational infrastructure are complete. The
 | UC8 | Financial Profile / Dashboard | **Complete** | Real banking + real forecast from transactions | Responsive layout; real liquidity forecast |
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
 | UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
-| UC11 | Financial Obligation Planning | Stub | MariaDB (real) | Stub page |
+| UC11 | Financial Obligation Planning | **Complete** | MariaDB (real) | Obligations tab: plan cards, reserve modal, create modal |
 | UC12 | Export Financial Report | **Complete** | PDF + CSV export service | Export page complete |
 
 ---
@@ -155,6 +171,7 @@ The core application shell and all foundational infrastructure are complete. The
 - Portfolios and investment assets — stored in MariaDB (create + delete, cascade)
 - Non-liquid assets — stored in MariaDB (add + delete)
 - Goals (savings + expense) — stored in MariaDB (create + delete)
+- Savings-plan obligations — stored in MariaDB (create + delete + reserve amount, progress computed server-side)
 
 All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
 
@@ -166,9 +183,6 @@ docker exec -i omnifin-mariadb mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" < se
 ---
 
 ## What Needs Doing to Reach Production
-
-### High priority
-- **UC11 Obligations** — implement savings plan CRUD and virtual balance reservation
 
 ### Medium priority
 - **UC2 Portfolio** — connect real brokerage API or expand MetaMask/EVM wallet fetching

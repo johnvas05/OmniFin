@@ -83,13 +83,27 @@ export const SavingsPlanSchema = z.object({
   recurring:      z.boolean(),
 })
 
+export const CreateObligationInput = z.object({
+  goalId:    z.string(),
+  amount:    z.number().positive(),
+  startDate: z.date(),
+  dueDate:   z.date(),
+  recurring: z.boolean().default(false),
+})
+
+export const ObligationWithGoalSchema = SavingsPlanSchema.extend({
+  goalName: z.string(),
+})
+
 export const ForecastPointSchema = z.object({
   date:    z.date(),
   balance: z.number(),
   label:   z.string().optional(),
 })
 
-export type Goal = z.infer<typeof GoalSchema>
-export type CreateGoalInput = z.infer<typeof CreateGoalInput>
-export type SavingsGoal = z.infer<typeof SavingsPlanSchema>
-export type ForecastPoint = z.infer<typeof ForecastPointSchema>
+export type Goal                = z.infer<typeof GoalSchema>
+export type CreateGoalInput     = z.infer<typeof CreateGoalInput>
+export type SavingsGoal         = z.infer<typeof SavingsPlanSchema>
+export type CreateObligationInput = z.infer<typeof CreateObligationInput>
+export type ObligationWithGoal  = z.infer<typeof ObligationWithGoalSchema>
+export type ForecastPoint       = z.infer<typeof ForecastPointSchema>
