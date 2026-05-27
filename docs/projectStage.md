@@ -1,16 +1,31 @@
 # OmniFin — Project Stage
 
-> Last updated: 2026-05-27
+> Last updated: 2026-05-27 (evening)
 
 ---
 
 ## Current Stage: Late Feature Development
 
-The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, non-liquid assets, groups, support tickets — is now DB-backed. Every action in the UI (connect bank, create goal, add asset, submit support ticket, …) writes through to MariaDB; reads come back from MariaDB. The remaining non-DB services are news (live from Finnhub), the agent (Anthropic-backed when an API key is set), and small procedural helpers (liquidity forecast, price-check synthetic comparisons).
+The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, non-liquid assets, groups, support tickets — is now DB-backed. The liquidity forecast and net-worth calculation are driven by real transaction and asset data. The remaining non-DB services are news (live from Finnhub) and the agent (Anthropic-backed when an API key is set). The DB is pre-seeded with representative demo data via `seeds/mock-data.sql`.
 
 ---
 
-## Latest Changes (session — 2026-05-27)
+## Latest Changes (session — 2026-05-27, evening)
+
+### UC5, UC6, UC8 completed; DB seeded
+
+| Change | Detail |
+|---|---|
+| UC5 — `DatabaseGoalsService` | Replaced `MockGoalsService`. `create()` / `list()` / `delete()` persist to `expense_goals` / `savings_goals`. `getSpending()` queries real transactions: `SUM(ABS(amount))` for negative amounts within the goal's current period window (daily / weekly / monthly / yearly), optionally filtered by `categoryId`. `getSavingsPlan()` derives monthly savings needed from the DB savings goal. |
+| UC6 — `DatabaseSupportService` | Replaced mock. `submit()` inserts into `support_tickets`; `list()` returns tickets ordered newest-first. Full renderer UI: "Submit a Ticket" form (category / subject / description, validation, success state) and "My Tickets" tab with status badges and category chips. |
+| UC8 — `DatabaseLiquidityService` | Replaced `MockLiquidityService`. `forecast()` starts from real summed bank balance, computes average daily net cash flow over the last 90 days of transactions, projects forward step-by-step (daily for 1w/1m, monthly for 1y). `getNetWorth()` sums bank balances + `SUM(currentPrice × quantity)` from investment assets + `SUM(estimatedValue)` from non-liquid assets. |
+| DB seeded | `seeds/mock-data.sql` piped into the live container: 10 categories, 40 merchant mappings, 3 bank accounts (EUR), 17 transactions, 2 portfolios, 3 investment assets, 1 savings goal, 2 expense goals, 2 non-liquid assets. |
+
+**Files changed:** `src/main/services/liquidity.ts`, `src/main/services/goals.ts`, `src/main/services/support.ts`, `src/main/index.ts`, `docs/projectStage.md`.
+
+---
+
+## Earlier Changes (session — 2026-05-27)
 
 ### Dashboard multi-currency display & responsiveness; delete actions for all entity types
 
@@ -119,8 +134,8 @@ The core application shell and all foundational infrastructure are complete. The
 | UC2 | Investment Portfolios | Partial | MariaDB (real) | Connect + delete portfolio; real price data TBD |
 | UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
 | UC4 | Non-Liquid Assets | Partial | MariaDB (real) | Add + delete asset; price comparison synthetic |
-| UC5 | Expense Reduction Goals | Partial | MariaDB (real) | Create + delete goal; spending threshold vs real tx TBD |
-| UC6 | Support / Help Center | Stub | MariaDB (real) | Form submits to DB; no routing to external backend |
+| UC5 | Expense Reduction Goals | **Complete** | MariaDB (real spending from transactions) | Create + delete + real spending progress bars |
+| UC6 | Support / Help Center | **Complete** | MariaDB (real) | Submit form + My Tickets tab with status badges |
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
 | UC8 | Financial Profile / Dashboard | **Complete** | Real banking + real forecast from transactions | Responsive layout; real liquidity forecast |
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
@@ -143,6 +158,11 @@ The core application shell and all foundational infrastructure are complete. The
 
 All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
 
+To populate a fresh DB with demo data:
+```bash
+docker exec -i omnifin-mariadb mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" < seeds/mock-data.sql
+```
+
 ---
 
 ## What Needs Doing to Reach Production
@@ -152,7 +172,7 @@ All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `de
 
 ### Medium priority
 - **UC2 Portfolio** — connect real brokerage API or expand MetaMask/EVM wallet fetching
-- **UC3 News** — news tag preferences currently save to in-memory; wire to the existing `news_preferences` SQLite table so preferences survive restarts
+- **UC3 News** — news tag preferences currently save to in-memory; wire to the existing `news_preferences` MariaDB table so preferences survive restarts
 - **UC4 Assets** — implement real price comparison logic (currently returns mock comparison data)
 
 ### Low priority / polish
