@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { validateIbanChecksum } from '../../../shared/schema/bank'
 import { useAccounts } from '../hooks/useAccounts'
 import { useAccountStore } from '../stores/accountStore'
 import AccountCard from '../components/domain/AccountCard'
@@ -38,11 +39,12 @@ function maskIban(iban: string): string {
 }
 
 function validateIban(iban: string): string | null {
-  const raw = iban.replace(/\s+/g, '')
+  const raw = iban.replace(/\s+/g, '').toUpperCase()
   if (!raw) return 'IBAN is required'
   if (raw.length < 15) return 'IBAN must be at least 15 characters'
   if (raw.length > 34) return 'IBAN must be at most 34 characters'
-  if (!/^[A-Z]{2}/.test(raw.toUpperCase())) return 'IBAN must start with a 2-letter country code'
+  if (!/^[A-Z]{2}/.test(raw)) return 'IBAN must start with a 2-letter country code'
+  if (!validateIbanChecksum(raw)) return 'Invalid IBAN — checksum failed'
   return null
 }
 
