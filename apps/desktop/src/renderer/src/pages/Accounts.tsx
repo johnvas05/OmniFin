@@ -85,7 +85,15 @@ const EMPTY_WIZARD: WizardState = {
 
 export default function Accounts(): React.JSX.Element {
   const { accounts, isLoading, sync, connect, deleteAccount } = useAccounts()
-  const { selectedAccountId, selectAccount, totalBalance } = useAccountStore()
+  const { selectedAccountId, selectAccount } = useAccountStore()
+
+  // Per-currency balance breakdown (mirrors Dashboard logic)
+  const balancesByCurrency = accounts.reduce<Record<string, number>>((acc, a) => {
+    acc[a.currency] = (acc[a.currency] ?? 0) + a.balance
+    return acc
+  }, {})
+  const eurTotal        = balancesByCurrency['EUR'] ?? 0
+  const otherCurrencies = Object.entries(balancesByCurrency).filter(([c]) => c !== 'EUR')
   const navigate = useNavigate()
 
   // ── Modal visibility ──────────────────────────────────────────────────────
@@ -350,9 +358,24 @@ export default function Accounts(): React.JSX.Element {
         <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginBottom: '0.25rem' }}>Total Balance</div>
-            <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-0.5px' }}>
-              {isLoading ? '—' : formatBalance(totalBalance, 'EUR')}
-            </div>
+            {isLoading ? (
+              <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>—</div>
+            ) : (
+              <>
+                <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>
+                  {formatBalance(eurTotal, 'EUR')}
+                </div>
+                {otherCurrencies.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.35rem' }}>
+                    {otherCurrencies.map(([currency, amount]) => (
+                      <span key={currency} style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--color-text)', opacity: 0.75 }}>
+                        {formatBalance(amount, currency)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <div style={{ height: '3rem', width: '1px', background: 'var(--color-border)' }} />
           <div>
