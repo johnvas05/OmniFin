@@ -62,12 +62,13 @@ export interface ServiceDependencies {
 
 export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Banking ──────────────────────────────────────────────────────────────
-  handle('bank:list',         ()           => deps.banking.getAccounts())
-  handle('bank:connect',      (data)       => deps.banking.connect(data))
-  handle('bank:delete',       (accountId)  => deps.banking.delete(accountId as string))
-  handle('bank:transactions', (accountId)  => deps.banking.getTransactions(accountId as string))
-  handle('bank:sync',         (accountId)  => deps.banking.sync(accountId as string))
-  handle('bank:totalBalance', ()           => deps.banking.getTotalBalance())
+  handle('bank:list',             ()           => deps.banking.getAccounts())
+  handle('bank:connect',          (data)       => deps.banking.connect(data))
+  handle('bank:delete',           (accountId)  => deps.banking.delete(accountId as string))
+  handle('bank:transactions',     (accountId)  => deps.banking.getTransactions(accountId as string))
+  handle('bank:allTransactions',  ()           => deps.banking.getAllTransactions())
+  handle('bank:sync',             (accountId)  => deps.banking.sync(accountId as string))
+  handle('bank:totalBalance',     ()           => deps.banking.getTotalBalance())
 
   // ── Portfolios ────────────────────────────────────────────────────────────
   handle('portfolio:list',          ()               => deps.portfolio.list())
@@ -86,8 +87,8 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('group:addExpense',         (data)                              => deps.groups.addExpense(data))
   handle('group:getExpensesDetail',  (groupId)                           => deps.groups.getExpensesDetail(groupId as string))
   handle('group:balances',           (groupId)                           => deps.groups.getBalances(groupId as string))
-  handle('group:linkTransaction',    (groupId, transactionId, memberIds) =>
-    deps.groups.linkTransaction(groupId as string, transactionId as string, memberIds as string[])
+  handle('group:linkTransaction',    (groupId, transactionId, paidById, splitAmong) =>
+    deps.groups.linkTransaction(groupId as string, transactionId as string, paidById as string, splitAmong as string[])
   )
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────────

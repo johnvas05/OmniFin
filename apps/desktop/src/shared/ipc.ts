@@ -47,12 +47,13 @@ export type ExportResult = {
 
 export type IpcAPI = {
   // ── Banking (UC8, UC9) ──────────────────────────────
-  'bank:list':         () => Promise<BankAccount[]>
-  'bank:connect':      (data: ConnectBankInput) => Promise<BankAccount>
-  'bank:delete':       (accountId: string) => Promise<void>
-  'bank:transactions': (accountId: string) => Promise<Transaction[]>
-  'bank:sync':         (accountId: string) => Promise<Transaction[]>
-  'bank:totalBalance': () => Promise<number>
+  'bank:list':             () => Promise<BankAccount[]>
+  'bank:connect':          (data: ConnectBankInput) => Promise<BankAccount>
+  'bank:delete':           (accountId: string) => Promise<void>
+  'bank:transactions':     (accountId: string) => Promise<Transaction[]>
+  'bank:allTransactions':  () => Promise<Transaction[]>
+  'bank:sync':             (accountId: string) => Promise<Transaction[]>
+  'bank:totalBalance':     () => Promise<number>
 
   // ── Portfolios (UC2) ───────────────────────────────
   'portfolio:list':          () => Promise<Portfolio[]>
@@ -71,7 +72,7 @@ export type IpcAPI = {
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
   'group:getExpensesDetail': (groupId: string) => Promise<GroupExpenseDetail[]>
   'group:balances':        (groupId: string) => Promise<MemberBalance[]>
-  'group:linkTransaction': (groupId: string, transactionId: string, memberIds: string[]) => Promise<GroupExpense>
+  'group:linkTransaction': (groupId: string, transactionId: string, paidById: string, splitAmong: string[]) => Promise<GroupExpense>
 
   // ── Non-Liquid Assets (UC4) ────────────────────────
   'asset:add':        (data: AddAssetInput) => Promise<NonLiquidAsset>

@@ -10,6 +10,8 @@ export interface BankingService {
   getAccounts(): Promise<BankAccount[]>
   delete(accountId: string): Promise<void>
   getTransactions(accountId: string): Promise<Transaction[]>
+  getAllTransactions(): Promise<Transaction[]>
+  getTransactionById(id: string): Promise<Transaction | null>
   sync(accountId: string): Promise<Transaction[]>
   getTotalBalance(): Promise<number>
 }
@@ -94,6 +96,24 @@ export class DatabaseBankingService implements BankingService {
       .where(eq(transactions.accountId, accountId))
       .orderBy(desc(transactions.date))
     return withAutoCategory(rows)
+  }
+
+  async getAllTransactions(): Promise<Transaction[]> {
+    const rows = await db
+      .select()
+      .from(transactions)
+      .orderBy(desc(transactions.date))
+    return withAutoCategory(rows)
+  }
+
+  async getTransactionById(id: string): Promise<Transaction | null> {
+    const rows = await db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.id, id))
+    if (rows.length === 0) return null
+    const mapped = await withAutoCategory(rows)
+    return mapped[0] ?? null
   }
 
   async delete(accountId: string): Promise<void> {
