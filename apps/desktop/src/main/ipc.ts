@@ -113,6 +113,13 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('goal:spending',    (goalId) => deps.goals.getSpending(goalId as string))
   handle('goal:savingsPlan', (goalId) => deps.goals.getSavingsPlan(goalId as string))
 
+  // ── Obligations (UC11) ────────────────────────────────────────────────────
+  handle('obligation:create',  (data)           => deps.goals.createObligation(data))
+  handle('obligation:list',    (goalId)         => deps.goals.listObligations(goalId as string))
+  handle('obligation:listAll', ()               => deps.goals.listAllObligations())
+  handle('obligation:reserve', (planId, amount) => deps.goals.reserveAmount(planId as string, amount as number))
+  handle('obligation:delete',  (planId)         => deps.goals.deleteObligation(planId as string))
+
   // ── Categories ────────────────────────────────────────────────────────────
   handle('category:list',         ()                     => deps.categories.list())
   handle('category:assign',       (data)                 => deps.categories.assign(data))
