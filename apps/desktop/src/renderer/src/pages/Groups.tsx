@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useGroups } from '../hooks/useGroups'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -7,7 +7,7 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
 import Toast from '../components/ui/Toast'
-import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance } from '@shared/schema'
+import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance, Transaction } from '@shared/schema'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)
@@ -208,11 +208,224 @@ function AddExpenseModal({
   )
 }
 
+// ── Link Transaction Modal ────────────────────────────────────────────────────
+function LinkTransactionModal({
+  open, onClose, groupId, members, onLink,
+}: {
+  open: boolean
+  onClose: () => void
+  groupId: string
+  members: { id: string; name: string }[]
+  onLink: (groupId: string, transactionId: string, paidById: string, splitAmong: string[]) => Promise<unknown>
+}) {
+  const [allTx,      setAllTx]      = useState<Transaction[]>([])
+  const [loading,    setLoading]    = useState(false)
+  const [search,     setSearch]     = useState('')
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
+  const [paidById,   setPaidById]   = useState('')
+  const [splitAmong, setSplitAmong] = useState<string[]>([])
+  const [error,      setError]      = useState('')
+  const [saving,     setSaving]     = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setLoading(true)
+    window.api['bank:allTransactions']()
+      .then((txs: Transaction[]) => {
+        // Only show expenses (negative amounts)
+        setAllTx(txs.filter((t) => t.amount < 0))
+        setLoading(false)
+      })
+      .catch((err: unknown) => { console.error(err); setLoading(false) })
+  }, [open])
+
+  const reset = () => {
+    setSearch(''); setSelectedTx(null); setPaidById(''); setSplitAmong([]); setError('')
+  }
+
+  const filtered = allTx.filter((t) => {
+    const q = search.toLowerCase()
+    return t.merchant.toLowerCase().includes(q) || (t.description?.toLowerCase().includes(q) ?? false)
+  })
+
+  const toggleSplit = (id: string) =>
+    setSplitAmong((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
+
+  const handleSubmit = async () => {
+    if (!selectedTx) { setError('Select a transaction'); return }
+    if (!paidById) { setError('Select who paid'); return }
+    if (splitAmong.length === 0) { setError('Select at least one person to split with'); return }
+    setSaving(true)
+    try {
+      await onLink(groupId, selectedTx.id, paidById, splitAmong)
+      reset(); onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to link transaction')
+    } finally { setSaving(false) }
+  }
+
+  const memberOptions = members.map((m) => ({ value: m.id, label: m.name }))
+
+  return (
+    <Modal open={open} onClose={() => { reset(); onClose() }} title="Link Transaction" width={560}>
+      {loading ? (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Spinner size={24} /></div>
+      ) : (
+        <>
+          <Input
+            label="Search transactions"
+            placeholder="Filter by merchant or description…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          {/* Transaction list */}
+          <div style={{
+            maxHeight: 220,
+            overflowY: 'auto',
+            border: '1px solid var(--color-border)',
+            borderRadius: '0.5rem',
+            marginTop: '0.5rem',
+          }}>
+            {filtered.length === 0 ? (
+              <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--color-muted)', fontSize: '0.85rem' }}>
+                No expense transactions found
+              </div>
+            ) : (
+              filtered.map((tx) => {
+                const isSelected = selectedTx?.id === tx.id
+                const dateStr = tx.date instanceof Date
+                  ? tx.date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })
+                  : new Date(tx.date as unknown as string).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })
+                return (
+                  <button
+                    key={tx.id}
+                    onClick={() => setSelectedTx(tx)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.55rem 0.75rem',
+                      border: 'none',
+                      borderBottom: '1px solid var(--color-border)',
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      textAlign: 'left',
+                      background: isSelected ? 'rgba(0,200,150,0.1)' : 'transparent',
+                      transition: 'background 0.12s',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--color-text)' }}>
+                        {tx.merchant}
+                      </div>
+                      {tx.description && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
+                          {tx.description}
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '0.75rem' }}>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-negative)' }}>
+                        {fmt(tx.amount)}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{dateStr}</div>
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+
+          {/* Selected transaction preview */}
+          {selectedTx && (
+            <div style={{
+              marginTop: '0.75rem',
+              padding: '0.65rem 0.85rem',
+              borderRadius: '0.5rem',
+              background: 'rgba(0,200,150,0.06)',
+              border: '1px solid rgba(0,200,150,0.25)',
+            }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-accent)', marginBottom: '0.3rem' }}>
+                🔗 Selected Transaction
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.88rem', fontWeight: 500, color: 'var(--color-text)' }}>
+                  {selectedTx.merchant}
+                </span>
+                <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                  {fmt(Math.abs(selectedTx.amount))}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Paid by */}
+          <Select
+            label="Paid by (group member)"
+            value={paidById}
+            onChange={setPaidById}
+            options={memberOptions}
+            placeholder="Select person…"
+          />
+
+          {/* Split among */}
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-muted)', marginBottom: '0.5rem' }}>
+              Split among
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+              {members.map((m) => {
+                const selected = splitAmong.includes(m.id)
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => toggleSplit(m.id)}
+                    style={{
+                      padding: '0.3rem 0.75rem',
+                      borderRadius: '9999px',
+                      fontSize: '0.82rem',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      border: `1.5px solid ${selected ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                      background: selected ? 'rgba(0,200,150,0.1)' : 'var(--color-bg)',
+                      color: selected ? 'var(--color-accent)' : 'var(--color-muted)',
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {selected ? '✓ ' : ''}{m.name}
+                  </button>
+                )
+              })}
+            </div>
+            {splitAmong.length > 0 && selectedTx && (
+              <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: 'var(--color-muted)' }}>
+                {fmt(Math.abs(selectedTx.amount) / splitAmong.length)} per person
+              </div>
+            )}
+          </div>
+
+          {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+            <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
+            <Button variant="primary" onClick={handleSubmit} loading={saving}>Link Expense</Button>
+          </div>
+        </>
+      )}
+    </Modal>
+  )
+}
+
 // ── Expense Row ───────────────────────────────────────────────────────────────
 function ExpenseRow({ exp }: { exp: GroupExpenseDetail }) {
   return (
     <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
       <td style={{ padding: '0.6rem 0.75rem', fontSize: '0.85rem', color: 'var(--color-text)' }}>
+        {exp.transactionId && (
+          <span title="Linked from bank transaction" style={{ marginRight: '0.35rem', fontSize: '0.78rem' }}>🔗</span>
+        )}
         {exp.description}
       </td>
       <td style={{ padding: '0.6rem 0.75rem', fontSize: '0.85rem', color: 'var(--color-muted)' }}>
@@ -269,11 +482,12 @@ function BalanceRow({ balance }: { balance: MemberBalance }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function Groups(): React.JSX.Element {
-  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, removeMember, loadGroup, addExpense, deleteGroup } = useGroups()
+  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, removeMember, loadGroup, addExpense, linkTransaction, deleteGroup } = useGroups()
 
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
   const [addMemberOpen,   setAddMemberOpen]   = useState(false)
   const [addExpenseOpen,  setAddExpenseOpen]  = useState(false)
+  const [linkTxOpen,      setLinkTxOpen]      = useState(false)
   const [loadingGroup,    setLoadingGroup]    = useState(false)
   const [toastMsg,        setToastMsg]        = useState<string | null>(null)
 
@@ -386,9 +600,14 @@ export default function Groups(): React.JSX.Element {
                     <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>{selectedGroup.description}</p>
                   )}
                 </div>
-                <Button variant="primary" size="sm" onClick={() => setAddExpenseOpen(true)} disabled={members.length < 2}>
-                  + Add Expense
-                </Button>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <Button variant="ghost" size="sm" onClick={() => setLinkTxOpen(true)} disabled={members.length < 2}>
+                    🔗 Link Transaction
+                  </Button>
+                  <Button variant="primary" size="sm" onClick={() => setAddExpenseOpen(true)} disabled={members.length < 2}>
+                    + Add Expense
+                  </Button>
+                </div>
               </div>
 
               {/* Members */}
@@ -571,6 +790,15 @@ export default function Groups(): React.JSX.Element {
           groupId={selectedGroupId}
           members={members}
           onAdd={addExpense}
+        />
+      )}
+      {selectedGroupId && (
+        <LinkTransactionModal
+          open={linkTxOpen}
+          onClose={() => setLinkTxOpen(false)}
+          groupId={selectedGroupId}
+          members={members}
+          onLink={linkTransaction}
         />
       )}
 

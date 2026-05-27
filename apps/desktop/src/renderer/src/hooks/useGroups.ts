@@ -70,6 +70,19 @@ export function useGroups() {
     return exp
   }
 
+  const linkTransaction = async (groupId: string, transactionId: string, paidById: string, splitAmong: string[]) => {
+    const exp = await window.api['group:linkTransaction'](groupId, transactionId, paidById, splitAmong)
+    if (selectedGroupId) {
+      const [exps, bs] = await Promise.all([
+        window.api['group:getExpensesDetail'](selectedGroupId),
+        window.api['group:balances'](selectedGroupId),
+      ])
+      setExpenses(exps)
+      setBalances(bs)
+    }
+    return exp
+  }
+
   const deleteGroup = async (groupId: string): Promise<void> => {
     await window.api['group:delete'](groupId)
     const gs = await window.api['group:list']()
@@ -79,6 +92,6 @@ export function useGroups() {
   return {
     groups, members, expenses, balances,
     isLoading, selectedGroupId,
-    createGroup, addMember, removeMember, loadGroup, addExpense, deleteGroup,
+    createGroup, addMember, removeMember, loadGroup, addExpense, linkTransaction, deleteGroup,
   }
 }

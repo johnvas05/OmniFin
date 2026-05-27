@@ -11,6 +11,7 @@ import type {
   CreateGroupInput,
   AddExpenseInput,
 } from '../../shared/schema'
+import type { BankingService } from './banking'
 
 export interface GroupService {
   create(input: CreateGroupInput): Promise<Group>
@@ -22,7 +23,7 @@ export interface GroupService {
   addExpense(input: AddExpenseInput): Promise<GroupExpense>
   getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]>
   getBalances(groupId: string): Promise<MemberBalance[]>
-  linkTransaction(groupId: string, transactionId: string, memberIds: string[]): Promise<GroupExpense>
+  linkTransaction(groupId: string, transactionId: string, paidById: string, splitAmong: string[]): Promise<GroupExpense>
 }
 
 interface MemberMeta { id: string; name: string }
@@ -92,6 +93,11 @@ function toGroup(row: typeof groups.$inferSelect): Group {
 }
 
 export class DatabaseGroupService implements GroupService {
+  private bankingService: BankingService
+
+  constructor(bankingService: BankingService) {
+    this.bankingService = bankingService
+  }
   async create(input: CreateGroupInput): Promise<Group> {
     const id = createId()
     await db.insert(groups).values({
@@ -287,15 +293,20 @@ export class DatabaseGroupService implements GroupService {
   async linkTransaction(
     groupId: string,
     transactionId: string,
-    memberIds: string[],
+    paidById: string,
+    splitAmong: string[],
   ): Promise<GroupExpense> {
+    const tx = await this.bankingService.getTransactionById(transactionId)
+    if (!tx) throw new Error('Transaction not found')
+
     return this.addExpense({
       groupId,
-      paidById:      memberIds[0] ?? '',
-      amount:        0,
-      currency:      'EUR',
-      description:   'Linked transaction',
-      splitAmong:    memberIds,
+      paidById,
+      amount:        Math.abs(tx.amount),
+      currency:      tx.currency,
+      description:   tx.merchant + (tx.description ? ` — ${tx.description}` : ''),
+      date:          tx.date instanceof Date ? tx.date : new Date(tx.date as unknown as string),
+      splitAmong,
       transactionId,
     })
   }
