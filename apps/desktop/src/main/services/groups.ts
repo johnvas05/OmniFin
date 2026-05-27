@@ -17,6 +17,7 @@ export interface GroupService {
   list(): Promise<Group[]>
   delete(groupId: string): Promise<void>
   addMember(groupId: string, name: string, isDummy: boolean): Promise<GroupMember>
+  removeMember(memberId: string): Promise<void>
   getMembers(groupId: string): Promise<GroupMember[]>
   addExpense(input: AddExpenseInput): Promise<GroupExpense>
   getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]>
@@ -120,6 +121,21 @@ export class DatabaseGroupService implements GroupService {
     const id = createId()
     await db.insert(groupMembers).values({ id, groupId, name, isDummy })
     return { id, name, isDummy }
+  }
+
+  async removeMember(memberId: string): Promise<void> {
+    // Check if the member has paid for any expenses
+    const paidExpenses = await db
+      .select({ id: groupExpenses.id })
+      .from(groupExpenses)
+      .where(eq(groupExpenses.paidById, memberId))
+    if (paidExpenses.length > 0) {
+      throw new Error("This person has paid for one or more group expenses. Before you can remove them, you'll need to delete those expenses first.")
+    }
+    // Remove any expense splits referencing this member
+    await db.delete(expenseSplits).where(eq(expenseSplits.memberId, memberId))
+    // Remove the member
+    await db.delete(groupMembers).where(eq(groupMembers.id, memberId))
   }
 
   async getMembers(groupId: string): Promise<GroupMember[]> {

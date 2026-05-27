@@ -81,6 +81,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('group:list',               ()                                  => deps.groups.list())
   handle('group:delete',             (groupId)                           => deps.groups.delete(groupId as string))
   handle('group:addMember',          (groupId, name, isDummy)            => deps.groups.addMember(groupId as string, name as string, isDummy as boolean))
+  handle('group:removeMember',       (memberId)                          => deps.groups.removeMember(memberId as string))
   handle('group:getMembers',         (groupId)                           => deps.groups.getMembers(groupId as string))
   handle('group:addExpense',         (data)                              => deps.groups.addExpense(data))
   handle('group:getExpensesDetail',  (groupId)                           => deps.groups.getExpensesDetail(groupId as string))

@@ -26,6 +26,7 @@ const api = {
   'group:list':                ipc('group:list'),
   'group:delete':              ipc('group:delete'),
   'group:addMember':           ipc('group:addMember'),
+  'group:removeMember':        ipc('group:removeMember'),
   'group:getMembers':          ipc('group:getMembers'),
   'group:addExpense':          ipc('group:addExpense'),
   'group:getExpensesDetail':   ipc('group:getExpensesDetail'),

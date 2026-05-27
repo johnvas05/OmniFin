@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { useGroups } from '../hooks/useGroups'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -6,6 +6,7 @@ import Input from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
+import Toast from '../components/ui/Toast'
 import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance } from '@shared/schema'
 
 const fmt = (n: number) =>
@@ -268,14 +269,23 @@ function BalanceRow({ balance }: { balance: MemberBalance }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function Groups(): React.JSX.Element {
-  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, loadGroup, addExpense, deleteGroup } = useGroups()
+  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, removeMember, loadGroup, addExpense, deleteGroup } = useGroups()
 
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
   const [addMemberOpen,   setAddMemberOpen]   = useState(false)
   const [addExpenseOpen,  setAddExpenseOpen]  = useState(false)
   const [loadingGroup,    setLoadingGroup]    = useState(false)
+  const [toastMsg,        setToastMsg]        = useState<string | null>(null)
 
   const selectedGroup = groups.find((g) => g.id === selectedGroupId)
+
+  const handleRemoveMember = useCallback(async (memberId: string) => {
+    try {
+      await removeMember(memberId)
+    } catch (e) {
+      setToastMsg(e instanceof Error ? e.message : 'Failed to remove member')
+    }
+  }, [removeMember])
 
   const handleSelectGroup = async (id: string) => {
     setLoadingGroup(true)
@@ -397,7 +407,10 @@ export default function Groups(): React.JSX.Element {
                       <span
                         key={m.id}
                         style={{
-                          padding: '0.25rem 0.7rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          padding: '0.25rem 0.5rem 0.25rem 0.7rem',
                           borderRadius: '9999px',
                           background: 'rgba(0,200,150,0.08)',
                           border: '1px solid rgba(0,200,150,0.3)',
@@ -407,6 +420,36 @@ export default function Groups(): React.JSX.Element {
                         }}
                       >
                         {m.name}
+                        <button
+                          onClick={() => handleRemoveMember(m.id)}
+                          title={`Remove ${m.name}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: '1rem',
+                            height: '1rem',
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'rgba(0,200,150,0.15)',
+                            color: 'var(--color-accent)',
+                            fontSize: '0.65rem',
+                            cursor: 'pointer',
+                            padding: 0,
+                            lineHeight: 1,
+                            transition: 'background 0.15s, color 0.15s',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'var(--color-negative)'
+                            e.currentTarget.style.color = '#fff'
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.background = 'rgba(0,200,150,0.15)'
+                            e.currentTarget.style.color = 'var(--color-accent)'
+                          }}
+                        >
+                          ✕
+                        </button>
                       </span>
                     ))}
                   </div>
@@ -528,6 +571,15 @@ export default function Groups(): React.JSX.Element {
           groupId={selectedGroupId}
           members={members}
           onAdd={addExpense}
+        />
+      )}
+
+      {/* Toast notification */}
+      {toastMsg && (
+        <Toast
+          message={toastMsg}
+          variant="warning"
+          onClose={() => setToastMsg(null)}
         />
       )}
     </div>

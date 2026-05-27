@@ -66,6 +66,7 @@ export type IpcAPI = {
   'group:list':            () => Promise<Group[]>
   'group:delete':          (groupId: string) => Promise<void>
   'group:addMember':       (groupId: string, name: string, isDummy: boolean) => Promise<GroupMember>
+  'group:removeMember':    (memberId: string) => Promise<void>
   'group:getMembers':      (groupId: string) => Promise<GroupMember[]>
   'group:addExpense':      (data: AddExpenseInput) => Promise<GroupExpense>
   'group:getExpensesDetail': (groupId: string) => Promise<GroupExpenseDetail[]>
