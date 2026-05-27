@@ -26,7 +26,7 @@ import { DatabaseSupportService }   from './services/support'
 // UC4 Price check — procedural (synthetic comparisons).
 import { AgentService, MockAgentService }      from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
-import { MockLiquidityService }                from './services/liquidity'
+import { DatabaseLiquidityService }            from './services/liquidity'
 import { MockPriceCheckService }               from './services/priceCheck'
 import { ReportExportService }                 from './services/export'
 
@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
     goals,
-    liquidity:  new MockLiquidityService(banking),
+    liquidity:  new DatabaseLiquidityService(),
     priceCheck: new MockPriceCheckService(),
     assets,
     support:    new DatabaseSupportService(),
