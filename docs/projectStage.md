@@ -118,17 +118,11 @@ The core application shell and all foundational infrastructure are complete. The
 | UC1 | Group Expense Splitting | **Complete** | MariaDB (real) | Complete + delete group |
 | UC2 | Investment Portfolios | Partial | MariaDB (real) | Connect + delete portfolio; real price data TBD |
 | UC3 | Personalized News Feed | **Live** | **Finnhub API** (real) | Complete + article modal |
-<<<<<<< HEAD
-| UC4 | Non-Liquid Assets | Stub | Mock service | Stub page |
-| UC5 | Expense Reduction Goals | **Complete** | MariaDB (real spending from transactions) | Complete |
-| UC6 | Support / Help Center | **Complete** | MariaDB (real) | Submit + My Tickets tabs |
-=======
 | UC4 | Non-Liquid Assets | Partial | MariaDB (real) | Add + delete asset; price comparison synthetic |
 | UC5 | Expense Reduction Goals | Partial | MariaDB (real) | Create + delete goal; spending threshold vs real tx TBD |
 | UC6 | Support / Help Center | Stub | MariaDB (real) | Form submits to DB; no routing to external backend |
->>>>>>> b40b44b2ce4b7d29e045028963d7c40f7a468acd
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
-| UC8 | Financial Profile / Dashboard | Partial | Real banking + multi-currency display | Responsive layout; forecast still mock |
+| UC8 | Financial Profile / Dashboard | **Complete** | Real banking + real forecast from transactions | Responsive layout; real liquidity forecast |
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
 | UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
 | UC11 | Financial Obligation Planning | Stub | MariaDB (real) | Stub page |
@@ -154,7 +148,6 @@ All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `de
 ## What Needs Doing to Reach Production
 
 ### High priority
-- **UC8 Dashboard** — replace mock liquidity forecast with real calculation from actual transactions
 - **UC11 Obligations** — implement savings plan CRUD and virtual balance reservation
 
 ### Medium priority
