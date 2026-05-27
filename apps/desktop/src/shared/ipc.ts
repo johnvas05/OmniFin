@@ -24,7 +24,6 @@ import type {
   CreateGoalInput,
   SavingsGoal,
   CreateObligationInput,
-  ObligationWithGoal,
   Category,
   AssignCategoryInput,
   CreateCategoryInput,
@@ -101,8 +100,8 @@ export type IpcAPI = {
 
   // ── Obligations (UC11) ─────────────────────────────
   'obligation:create':  (data: CreateObligationInput) => Promise<SavingsGoal>
-  'obligation:list':    (goalId: string) => Promise<SavingsGoal[]>
-  'obligation:listAll': () => Promise<ObligationWithGoal[]>
+  'obligation:list':    () => Promise<SavingsGoal[]>
+  'obligation:listAll': () => Promise<SavingsGoal[]>
   'obligation:reserve': (planId: string, amount: number) => Promise<void>
   'obligation:delete':  (planId: string) => Promise<void>
 
