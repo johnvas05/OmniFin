@@ -57,6 +57,7 @@ export class DatabasePortfolioService implements PortfolioService {
 
   async delete(portfolioId: string): Promise<void> {
     await db.delete(investmentAssets).where(eq(investmentAssets.portfolioId, portfolioId))
+    await db.delete(deWallets).where(eq(deWallets.portfolioId, portfolioId))
     await db.delete(portfolios).where(eq(portfolios.id, portfolioId))
   }
 
