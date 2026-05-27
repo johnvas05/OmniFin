@@ -22,7 +22,8 @@ export const expenseGoals = mysqlTable('expense_goals', {
 
 export const savingsPlans = mysqlTable('savings_plans', {
   id:             varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
-  goalId:         varchar('goal_id', { length: 32 }).notNull().references(() => savingsGoals.id),
+  name:           varchar('name',    { length: 255 }).notNull(),
+  goalId:         varchar('goal_id', { length: 32 }).references(() => savingsGoals.id),  // nullable — obligations are standalone
   amount:         double('amount').notNull(),
   startDate:      datetime('start_date', { mode: 'date', fsp: 3 }).notNull(),
   dueDate:        datetime('due_date',   { mode: 'date', fsp: 3 }).notNull(),
@@ -73,7 +74,8 @@ export const CreateGoalInput = z.discriminatedUnion('type', [
 
 export const SavingsPlanSchema = z.object({
   id:             z.string(),
-  goalId:         z.string(),
+  name:           z.string(),
+  goalId:         z.string().nullable().optional(),
   amount:         z.number(),
   startDate:      z.date(),
   dueDate:        z.date(),
@@ -84,15 +86,11 @@ export const SavingsPlanSchema = z.object({
 })
 
 export const CreateObligationInput = z.object({
-  goalId:    z.string(),
+  name:      z.string().min(1),
   amount:    z.number().positive(),
   startDate: z.date(),
   dueDate:   z.date(),
   recurring: z.boolean().default(false),
-})
-
-export const ObligationWithGoalSchema = SavingsPlanSchema.extend({
-  goalName: z.string(),
 })
 
 export const ForecastPointSchema = z.object({
@@ -101,9 +99,8 @@ export const ForecastPointSchema = z.object({
   label:   z.string().optional(),
 })
 
-export type Goal                = z.infer<typeof GoalSchema>
-export type CreateGoalInput     = z.infer<typeof CreateGoalInput>
-export type SavingsGoal         = z.infer<typeof SavingsPlanSchema>
+export type Goal                  = z.infer<typeof GoalSchema>
+export type CreateGoalInput       = z.infer<typeof CreateGoalInput>
+export type SavingsGoal           = z.infer<typeof SavingsPlanSchema>
 export type CreateObligationInput = z.infer<typeof CreateObligationInput>
-export type ObligationWithGoal  = z.infer<typeof ObligationWithGoalSchema>
-export type ForecastPoint       = z.infer<typeof ForecastPointSchema>
+export type ForecastPoint         = z.infer<typeof ForecastPointSchema>

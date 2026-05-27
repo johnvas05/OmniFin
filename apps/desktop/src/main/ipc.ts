@@ -115,7 +115,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── Obligations (UC11) ────────────────────────────────────────────────────
   handle('obligation:create',  (data)           => deps.goals.createObligation(data))
-  handle('obligation:list',    (goalId)         => deps.goals.listObligations(goalId as string))
+  handle('obligation:list',    ()               => deps.goals.listObligations())
   handle('obligation:listAll', ()               => deps.goals.listAllObligations())
   handle('obligation:reserve', (planId, amount) => deps.goals.reserveAmount(planId as string, amount as number))
   handle('obligation:delete',  (planId)         => deps.goals.deleteObligation(planId as string))

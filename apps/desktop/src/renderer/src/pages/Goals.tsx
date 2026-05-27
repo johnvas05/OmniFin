@@ -8,7 +8,7 @@ import Input from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
-import type { CreateGoalInput, ObligationWithGoal } from '@shared/schema'
+import type { CreateGoalInput, SavingsGoal } from '@shared/schema'
 
 const fmt = (n: number) => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)
 
@@ -244,7 +244,7 @@ function CreateGoalModal({ open, onClose, onCreate }: { open: boolean; onClose: 
 function ObligationCard({
   ob, onReserve, onDelete,
 }: {
-  ob: ObligationWithGoal
+  ob: SavingsGoal
   onReserve: (planId: string) => void
   onDelete:  (planId: string) => void
 }) {
@@ -261,7 +261,7 @@ function ObligationCard({
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-text)' }}>
-              🔒 {ob.goalName}
+              🔒 {ob.name}
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
               Due {dueDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
@@ -364,14 +364,13 @@ function ReserveModal({
 
 // ── Create Obligation Modal ────────────────────────────────────────────────────
 function CreateObligationModal({
-  open, savingsGoalOptions, onClose, onCreate,
+  open, onClose, onCreate,
 }: {
-  open:               boolean
-  savingsGoalOptions: { value: string; label: string }[]
-  onClose:            () => void
-  onCreate:           (goalId: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean) => Promise<void>
+  open:    boolean
+  onClose: () => void
+  onCreate: (name: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean) => Promise<void>
 }) {
-  const [goalId,    setGoalId]    = useState('')
+  const [name,      setName]      = useState('')
   const [amount,    setAmount]    = useState('')
   const [startDate, setStartDate] = useState('')
   const [dueDate,   setDueDate]   = useState('')
@@ -380,11 +379,11 @@ function CreateObligationModal({
   const [loading,   setLoading]   = useState(false)
 
   const reset = () => {
-    setGoalId(''); setAmount(''); setStartDate(''); setDueDate(''); setRecurring(false); setError('')
+    setName(''); setAmount(''); setStartDate(''); setDueDate(''); setRecurring(false); setError('')
   }
 
   const handleSubmit = async () => {
-    if (!goalId)    { setError('Select a savings goal'); return }
+    if (!name.trim()) { setError('Enter a name for this obligation'); return }
     const n = parseFloat(amount)
     if (isNaN(n) || n <= 0) { setError('Enter a valid amount'); return }
     if (!startDate) { setError('Select a start date'); return }
@@ -395,7 +394,7 @@ function CreateObligationModal({
 
     setLoading(true)
     try {
-      await onCreate(goalId, n, start, due, recurring)
+      await onCreate(name.trim(), n, start, due, recurring)
       reset(); onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to create obligation')
@@ -406,37 +405,23 @@ function CreateObligationModal({
 
   return (
     <Modal open={open} onClose={() => { reset(); onClose() }} title="New Financial Obligation" width={440}>
-      {savingsGoalOptions.length === 0 ? (
-        <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', padding: '1rem 0' }}>
-          Create a Savings Goal first — obligations are linked to one.
-        </p>
-      ) : (
-        <>
-          <Select
-            label="Savings Goal"
-            value={goalId}
-            onChange={setGoalId}
-            options={savingsGoalOptions}
-            placeholder="Select a goal…"
-          />
-          <Input label="Obligation Amount (€)" type="number" placeholder="e.g. 10000" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <Input label="Start Date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          <Input label="Due Date"   type="date" value={dueDate}   onChange={(e) => setDueDate(e.target.value)} />
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--color-text)', cursor: 'pointer' }}>
-            <input
-              type="checkbox" checked={recurring}
-              onChange={(e) => setRecurring(e.target.checked)}
-              style={{ accentColor: 'var(--color-accent)', width: 16, height: 16 }}
-            />
-            Recurring obligation (resets after due date)
-          </label>
-          {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
-          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
-            <Button variant="primary" onClick={handleSubmit} loading={loading}>Create Obligation</Button>
-          </div>
-        </>
-      )}
+      <Input label="Obligation Name" placeholder="e.g. Car purchase, Emergency fund…" value={name} onChange={(e) => setName(e.target.value)} />
+      <Input label="Target Amount (€)" type="number" placeholder="e.g. 10000" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <Input label="Start Date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+      <Input label="Due Date"   type="date" value={dueDate}   onChange={(e) => setDueDate(e.target.value)} />
+      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--color-text)', cursor: 'pointer' }}>
+        <input
+          type="checkbox" checked={recurring}
+          onChange={(e) => setRecurring(e.target.checked)}
+          style={{ accentColor: 'var(--color-accent)', width: 16, height: 16 }}
+        />
+        Recurring obligation (resets after due date)
+      </label>
+      {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
+      <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
+        <Button variant="primary" onClick={handleSubmit} loading={loading}>Create Obligation</Button>
+      </div>
     </Modal>
   )
 }
@@ -452,7 +437,7 @@ export default function Goals(): React.JSX.Element {
   const [activeTab,      setActiveTab]      = useState<ActiveTab>('expense')
 
   // ── Obligations state ─────────────────────────────────────────────────────
-  const [obligations,        setObligations]        = useState<ObligationWithGoal[]>([])
+  const [obligations,        setObligations]        = useState<SavingsGoal[]>([])
   const [obligationsLoading, setObligationsLoading] = useState(false)
 
   const loadObligations = useCallback(() => {
@@ -466,9 +451,9 @@ export default function Goals(): React.JSX.Element {
   useEffect(() => { loadObligations() }, [loadObligations])
 
   const handleCreateObligation = async (
-    goalId: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean,
+    name: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean,
   ) => {
-    await window.api['obligation:create']({ goalId, amount, startDate, dueDate, recurring })
+    await window.api['obligation:create']({ name, amount, startDate, dueDate, recurring })
     loadObligations()
   }
 
@@ -483,9 +468,8 @@ export default function Goals(): React.JSX.Element {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  const expenseGoals  = goals.filter((g) => g.type === 'expense')
-  const savingsGoals  = goals.filter((g) => g.type === 'savings')
-  const savingsOptions = savingsGoals.map((g) => ({ value: g.id, label: g.name }))
+  const expenseGoals = goals.filter((g) => g.type === 'expense')
+  const savingsGoals = goals.filter((g) => g.type === 'savings')
 
   if (isLoading) {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={28} /></div>
@@ -622,7 +606,6 @@ export default function Goals(): React.JSX.Element {
 
       <CreateObligationModal
         open={obligationModal}
-        savingsGoalOptions={savingsOptions}
         onClose={() => setObligationModal(false)}
         onCreate={handleCreateObligation}
       />
