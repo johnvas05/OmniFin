@@ -416,7 +416,8 @@ function CreateObligationModal({
             label="Savings Goal"
             value={goalId}
             onChange={setGoalId}
-            options={[{ value: '', label: 'Select a goal…' }, ...savingsGoalOptions]}
+            options={savingsGoalOptions}
+            placeholder="Select a goal…"
           />
           <Input label="Obligation Amount (€)" type="number" placeholder="e.g. 10000" value={amount} onChange={(e) => setAmount(e.target.value)} />
           <Input label="Start Date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
