@@ -59,8 +59,10 @@ function createWindow(): void {
 
   // Surface renderer errors in terminal during dev
   if (is.dev) {
-    mainWindow.webContents.on('console-message', (_e, level, message, line, source) => {
-      if (level >= 2) console.error(`[renderer] ${message}  (${source}:${line})`)
+    // Use the new event-object form (the positional-arg form is deprecated in Electron 34+)
+    mainWindow.webContents.on('console-message', (event) => {
+      if (event.level === 'warning' || event.level === 'error')
+        console.error(`[renderer] ${event.message}  (${event.sourceId}:${event.lineNumber})`)
     })
   }
 
