@@ -20,3 +20,4 @@ services:
 
 volumes:
   omnifin-mariadb-data:
+    external: true

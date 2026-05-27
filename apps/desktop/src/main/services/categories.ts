@@ -1,3 +1,7 @@
+import { eq, sql } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { categories, merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { Category, AssignCategoryInput, CreateCategoryInput } from '../../shared/schema'
 
 export interface CategoryService {
@@ -8,61 +12,68 @@ export interface CategoryService {
   autoMatch(merchant: string): string | null
 }
 
-const MERCHANT_MAP: Record<string, string> = {
-  sklavenitis: 'cat-groceries',
-  metro:       'cat-groceries',
-  ab:          'cat-groceries',
-  lidl:        'cat-groceries',
-  dei:         'cat-utilities',
-  eydap:       'cat-utilities',
-  cosmote:     'cat-utilities',
-  shell:       'cat-transport',
-  bp:          'cat-transport',
-  avin:        'cat-transport',
-  employer:    'cat-income',
-  salary:      'cat-income',
-  rent:        'cat-housing',
-}
-
-export class MockCategoryService implements CategoryService {
-  private categories: Category[] = [
-    { id: 'cat-groceries',  name: 'Groceries',   icon: '🛒', isCustom: false },
-    { id: 'cat-utilities',  name: 'Utilities',   icon: '💡', isCustom: false },
-    { id: 'cat-transport',  name: 'Transport',   icon: '🚗', isCustom: false },
-    { id: 'cat-income',     name: 'Income',      icon: '💰', isCustom: false },
-    { id: 'cat-housing',    name: 'Housing',     icon: '🏠', isCustom: false },
-    { id: 'cat-dining',     name: 'Dining Out',  icon: '🍽️', isCustom: false },
-    { id: 'cat-health',     name: 'Health',      icon: '🏥', isCustom: false },
-    { id: 'cat-other',      name: 'Other',       icon: '📦', isCustom: false },
-  ]
-
-  private assignments = new Map<string, string>() // transactionId → categoryId
-
-  async list(): Promise<Category[]> { return this.categories }
+export class DatabaseCategoryService implements CategoryService {
+  async list(): Promise<Category[]> {
+    return db.select().from(categories)
+  }
 
   async assign(input: AssignCategoryInput): Promise<void> {
-    this.assignments.set(input.transactionId, input.categoryId)
+    if (input.bulkByMerchant) {
+      const [txRow] = await db
+        .select({ merchant: transactions.merchant })
+        .from(transactions)
+        .where(eq(transactions.id, input.transactionId))
+        .limit(1)
+      if (txRow) {
+        const key = txRow.merchant.toLowerCase().split(' ')[0] ?? txRow.merchant.toLowerCase()
+        await db
+          .insert(merchantMappings)
+          .values({ id: createId(), merchantKey: key, categoryId: input.categoryId })
+          .onDuplicateKeyUpdate({ set: { categoryId: input.categoryId } })
+        await db
+          .update(transactions)
+          .set({ categoryId: input.categoryId, status: 'categorized' })
+          .where(eq(transactions.merchant, txRow.merchant))
+      }
+      return
+    }
+
+    await db
+      .update(transactions)
+      .set({ categoryId: input.categoryId, status: 'categorized' })
+      .where(eq(transactions.id, input.transactionId))
   }
 
   async create(input: CreateCategoryInput): Promise<Category> {
-    const cat: Category = {
-      id:       `cat-custom-${Date.now()}`,
-      name:     input.name,
-      icon:     input.icon ?? null,
-      isCustom: true,
-    }
-    this.categories.push(cat)
-    return cat
+    const id = createId()
+    await db
+      .insert(categories)
+      .values({ id, name: input.name, icon: input.icon ?? null, isCustom: true })
+    const [row] = await db.select().from(categories).where(eq(categories.id, id)).limit(1)
+    if (!row) throw new Error('Failed to create category')
+    return row
   }
 
   async bulkReassign(merchant: string, categoryId: string): Promise<number> {
-    const key = merchant.toLowerCase()
-    MERCHANT_MAP[key] = categoryId
-    return 1
+    const key = merchant.toLowerCase().split(' ')[0] ?? merchant.toLowerCase()
+    await db
+      .insert(merchantMappings)
+      .values({ id: createId(), merchantKey: key, categoryId })
+      .onDuplicateKeyUpdate({ set: { categoryId } })
+    const [row] = await db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(transactions)
+      .where(eq(transactions.merchant, merchant))
+    await db
+      .update(transactions)
+      .set({ categoryId, status: 'categorized' })
+      .where(eq(transactions.merchant, merchant))
+    return Number(row?.n ?? 0)
   }
 
-  autoMatch(merchant: string): string | null {
-    const key = merchant.toLowerCase().split(' ')[0] ?? ''
-    return MERCHANT_MAP[key] ?? null
+  // The async variant lives in `assign` / `bulkReassign` paths; the sync
+  // interface method exists for legacy callers that don't await mappings.
+  autoMatch(_merchant: string): string | null {
+    return null
   }
 }

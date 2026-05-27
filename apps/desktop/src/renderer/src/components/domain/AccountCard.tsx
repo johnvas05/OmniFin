@@ -6,6 +6,7 @@ interface AccountCardProps {
   account: BankAccount
   onSync: (accountId: string) => Promise<void>
   onSelect: (accountId: string) => void
+  onDelete: (accountId: string) => void
   isSelected: boolean
   isSyncing: boolean
 }
@@ -23,6 +24,7 @@ export default function AccountCard({
   account,
   onSync,
   onSelect,
+  onDelete,
   isSelected,
   isSyncing,
 }: AccountCardProps) {
@@ -41,7 +43,7 @@ export default function AccountCard({
         gap: '0.75rem',
       }}
     >
-      {/* Header: bank name + currency badge */}
+      {/* Header: bank name + currency badge + delete */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div>
           <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--color-text)' }}>
@@ -56,7 +58,12 @@ export default function AccountCard({
             {maskIban(account.iban)}
           </div>
         </div>
-        <Badge variant="neutral">{account.currency}</Badge>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Badge variant="neutral">{account.currency}</Badge>
+          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); onDelete(account.id) }} style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', color: 'var(--color-muted)' }}>
+            ✕
+          </Button>
+        </div>
       </div>
 
       {/* Balance */}

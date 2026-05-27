@@ -2,6 +2,8 @@
 
 > **Who this is for:** The 6-person team building OmniFin. Follow these phases in order. Each phase ends with a checkpoint you can verify before moving on.
 
+> ⚠️ **This guide describes the original build phases (SQLite + Mock-then-Real swap pattern).** The current codebase has since migrated to **MariaDB (Docker)** and a **single-file-per-service** layout — every domain has one `src/main/services/<feature>.ts` exporting an interface + `Database<Feature>Service`. There are no `bankingDb.ts` / `groupCalc.ts` / `Mock*Service` swap classes anymore, and no `USE_REAL_*` env flags. For the current architecture see `docs/technicalReference.md` and `docs/HANDOFF.md`; for the current changelog see `docs/projectStage.md`. The phase ordering and overall workflow below are still useful as a build narrative.
+
 ---
 
 ## Prerequisites

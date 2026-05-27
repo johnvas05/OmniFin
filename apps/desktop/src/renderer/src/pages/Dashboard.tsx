@@ -40,7 +40,7 @@ function ForecastChart({
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.6rem' }}>
         <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
           Liquidity Forecast
         </div>
@@ -77,7 +77,7 @@ function ForecastChart({
           )
         })}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.3rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.2rem', marginTop: '0.3rem' }}>
         <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)' }}>Now</span>
         <span style={{ fontSize: '0.65rem', color: isUp ? 'var(--color-positive)' : 'var(--color-negative)', fontWeight: 600 }}>
           {isUp ? '▲' : '▼'} {fmt(Math.abs(delta))} projected · End: {fmt(lastPoint.balance)}
@@ -110,7 +110,7 @@ function DonutChart({ portfolios }: { portfolios: Portfolio[] }) {
   })
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '1.25rem' }}>
       <div style={{ position: 'relative', flexShrink: 0 }}>
         <div style={{ width: 80, height: 80, borderRadius: '50%', background: `conic-gradient(${segments.join(', ')})` }} />
         <div style={{
@@ -253,11 +253,10 @@ function NewsSnippet({ article }: { article: NewsArticle }) {
 export default function Dashboard(): React.JSX.Element {
   const navigate = useNavigate()
   const { isLoading: accsLoading } = useAccounts()
-  const { accounts, totalBalance } = useAccountStore()
+  const { accounts } = useAccountStore()
 
   const {
     forecastPoints,
-    netWorth,
     portfolios,
     allAssets,
     goals,
@@ -273,10 +272,17 @@ export default function Dashboard(): React.JSX.Element {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={32} /></div>
   }
 
-  const displayNetWorth = netWorth > 0 ? netWorth : totalBalance
+  // Group account balances by currency
+  const balancesByCurrency = accounts.reduce<Record<string, number>>((acc, a) => {
+    acc[a.currency] = (acc[a.currency] ?? 0) + a.balance
+    return acc
+  }, {})
+  const eurTotal         = balancesByCurrency['EUR'] ?? 0
+  const primaryDisplay   = eurTotal
+  const otherCurrencies  = Object.entries(balancesByCurrency).filter(([c]) => c !== 'EUR')
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '1.5rem', alignItems: 'start' }}>
+    <div className="dashboard-grid">
 
       {/* ── LEFT COLUMN ──────────────────────────────────────────────── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -287,10 +293,19 @@ export default function Dashboard(): React.JSX.Element {
             <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
               Total Net Worth
             </div>
-            <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', marginBottom: '0.4rem' }}>
-              {fmt(displayNetWorth)}
+            <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>
+              {fmt(primaryDisplay)}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {otherCurrencies.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.35rem' }}>
+                {otherCurrencies.map(([currency, amount]) => (
+                  <span key={currency} style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--color-text)', opacity: 0.75 }}>
+                    {fmt(amount, currency)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.4rem' }}>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-positive)', fontWeight: 600 }}>
                 ● {accounts.length} account{accounts.length !== 1 ? 's' : ''} · {portfolios.length} portfolio{portfolios.length !== 1 ? 's' : ''}
               </span>
@@ -301,7 +316,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Accounts strip */}
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>Accounts &amp; Wallets</h2>
             <Button variant="ghost" size="sm" onClick={() => navigate('/accounts')}>View All →</Button>
           </div>
@@ -366,9 +381,9 @@ export default function Dashboard(): React.JSX.Element {
         </div>
 
         {/* Asset Allocation + Top Performers */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+        <div className="dashboard-asset-grid">
           <Card>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
               <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Asset Allocation</h3>
               <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
             </div>
@@ -381,7 +396,7 @@ export default function Dashboard(): React.JSX.Element {
           </Card>
 
           <Card>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
               <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Holdings</h3>
               <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
             </div>
@@ -426,7 +441,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Financial Goals */}
         <Card>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Financial Goals</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/goals')}>View →</Button>
           </div>
@@ -454,7 +469,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Latest News */}
         <Card>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Latest For You</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/news')}>View →</Button>
           </div>

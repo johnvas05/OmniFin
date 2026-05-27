@@ -1,54 +1,116 @@
+import { eq, sql, desc } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { bankAccounts } from '../../shared/schema/bank'
+import { merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
 
 export interface BankingService {
   connect(input: ConnectBankInput): Promise<BankAccount>
   getAccounts(): Promise<BankAccount[]>
+  delete(accountId: string): Promise<void>
   getTransactions(accountId: string): Promise<Transaction[]>
   sync(accountId: string): Promise<Transaction[]>
   getTotalBalance(): Promise<number>
 }
 
-export class MockBankingService implements BankingService {
-  private accounts: BankAccount[] = [
-    { id: '1', bankName: 'Eurobank',     iban: 'GR1601101250000000012300695', balance: 4250.80,  currency: 'EUR' },
-    { id: '2', bankName: 'Alpha Bank',   iban: 'GR7201402010030000027060079', balance: 1890.35,  currency: 'EUR' },
-    { id: '3', bankName: 'Piraeus Bank', iban: 'GR5801720530005300075123690', balance: 12500.00, currency: 'EUR' },
-  ]
+type TxRow = typeof transactions.$inferSelect
 
-  private transactions: Transaction[] = [
-    { id: 't1', accountId: '1', amount: -45.20,  currency: 'EUR', merchant: 'Sklavenitis',   status: 'pending', date: new Date('2025-05-20') },
-    { id: 't2', accountId: '1', amount: -12.50,  currency: 'EUR', merchant: 'METRO',          status: 'pending', date: new Date('2025-05-18') },
-    { id: 't3', accountId: '1', amount: -89.00,  currency: 'EUR', merchant: 'DEI',            description: 'Electricity', status: 'pending', date: new Date('2025-05-15') },
-    { id: 't4', accountId: '2', amount: -35.60,  currency: 'EUR', merchant: 'Shell',          status: 'pending', date: new Date('2025-05-22') },
-    { id: 't5', accountId: '2', amount: 1500.00, currency: 'EUR', merchant: 'Employer',       description: 'Salary', status: 'pending', date: new Date('2025-05-01') },
-    { id: 't6', accountId: '3', amount: -250.00, currency: 'EUR', merchant: 'Rent',           status: 'pending', date: new Date('2025-05-05') },
-  ]
+function mapRow(row: TxRow): Transaction {
+  return {
+    id:          row.id,
+    accountId:   row.accountId,
+    amount:      row.amount,
+    currency:    row.currency,
+    merchant:    row.merchant,
+    description: row.description ?? undefined,
+    categoryId:  row.categoryId ?? undefined,
+    status:      row.status as 'pending' | 'categorized',
+    date:        row.date,
+  }
+}
 
+// Apply auto-category from merchant_mappings — only to uncategorized pending rows
+async function withAutoCategory(rows: TxRow[]): Promise<Transaction[]> {
+  const mappings = await db.select().from(merchantMappings)
+  const map = new Map(mappings.map((m) => [m.merchantKey, m.categoryId]))
+  return rows.map((row) => {
+    const t = mapRow(row)
+    if (t.status === 'categorized' || t.categoryId) return t
+    const key = t.merchant.toLowerCase().split(' ')[0] ?? ''
+    const categoryId = map.get(key)
+    return categoryId ? { ...t, categoryId, status: 'pending' as const } : t
+  })
+}
+
+// Deterministic small balance drift used by sync() in place of a real bank API.
+// When a real open-banking client lands, replace this with the live fetch.
+function pseudoRandomDelta(accountId: string): number {
+  let h = 0
+  const s = `${accountId}:${Date.now()}`
+  for (let i = 0; i < s.length; i++) h = Math.imul(31, h) + s.charCodeAt(i) | 0
+  const x = Math.sin(Math.abs(h) + 1) * 10000
+  const rand = Math.floor((x - Math.floor(x)) * 200)
+  return (rand - 100) * 0.5
+}
+
+export class DatabaseBankingService implements BankingService {
   async getAccounts(): Promise<BankAccount[]> {
-    return this.accounts
-  }
-
-  async getTransactions(accountId: string): Promise<Transaction[]> {
-    return this.transactions.filter((t) => t.accountId === accountId)
-  }
-
-  async sync(accountId: string): Promise<Transaction[]> {
-    return this.getTransactions(accountId)
+    const rows = await db.select().from(bankAccounts).orderBy(bankAccounts.createdAt)
+    return rows.map((r) => ({
+      id:       r.id,
+      bankName: r.bankName,
+      iban:     r.iban,
+      balance:  r.balance,
+      currency: r.currency,
+      label:    r.label ?? undefined,
+    }))
   }
 
   async connect(input: ConnectBankInput): Promise<BankAccount> {
-    const account: BankAccount = {
-      id:       String(this.accounts.length + 1),
+    const id = createId()
+    await db.insert(bankAccounts).values({
+      id,
       bankName: input.bankName,
       iban:     input.iban,
       balance:  input.initialBalance ?? 0,
       currency: input.currency ?? 'EUR',
+      label:    input.label ?? null,
+    })
+    return {
+      id,
+      bankName: input.bankName,
+      iban:     input.iban,
+      balance:  input.initialBalance ?? 0,
+      currency: input.currency ?? 'EUR',
+      label:    input.label,
     }
-    this.accounts.push(account)
-    return account
+  }
+
+  async getTransactions(accountId: string): Promise<Transaction[]> {
+    const rows = await db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.accountId, accountId))
+      .orderBy(desc(transactions.date))
+    return withAutoCategory(rows)
+  }
+
+  async delete(accountId: string): Promise<void> {
+    await db.delete(transactions).where(eq(transactions.accountId, accountId))
+    await db.delete(bankAccounts).where(eq(bankAccounts.id, accountId))
+  }
+
+  async sync(accountId: string): Promise<Transaction[]> {
+    await db
+      .update(bankAccounts)
+      .set({ balance: sql`balance + ${pseudoRandomDelta(accountId)}` })
+      .where(eq(bankAccounts.id, accountId))
+    return this.getTransactions(accountId)
   }
 
   async getTotalBalance(): Promise<number> {
-    return this.accounts.reduce((sum, a) => sum + a.balance, 0)
+    const rows = await db.select({ balance: bankAccounts.balance }).from(bankAccounts)
+    return rows.reduce((sum, r) => sum + r.balance, 0)
   }
 }

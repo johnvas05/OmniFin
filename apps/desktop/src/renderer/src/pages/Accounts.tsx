@@ -84,7 +84,7 @@ const EMPTY_WIZARD: WizardState = {
 }
 
 export default function Accounts(): React.JSX.Element {
-  const { accounts, isLoading, sync, connect } = useAccounts()
+  const { accounts, isLoading, sync, connect, deleteAccount } = useAccounts()
   const { selectedAccountId, selectAccount, totalBalance } = useAccountStore()
   const navigate = useNavigate()
 
@@ -387,6 +387,7 @@ export default function Accounts(): React.JSX.Element {
               account={account}
               onSync={handleSync}
               onSelect={handleSelect}
+              onDelete={deleteAccount}
               isSelected={selectedAccountId === account.id}
               isSyncing={syncingId === account.id}
             />
