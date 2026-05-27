@@ -27,6 +27,7 @@ import type {
   AssignCategoryInput,
   CreateCategoryInput,
   SupportFormInput,
+  SupportTicket,
   ForecastPoint,
 } from './schema'
 
@@ -99,6 +100,7 @@ export type IpcAPI = {
 
   // ── Support (UC6) ──────────────────────────────────
   'support:submit': (data: SupportFormInput) => Promise<void>
+  'support:list':   () => Promise<SupportTicket[]>
 
   // ── Forecasting (UC8) ──────────────────────────────
   'forecast:liquidity': (period: '1w' | '1m' | '1y') => Promise<ForecastPoint[]>

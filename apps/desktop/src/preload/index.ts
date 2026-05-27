@@ -59,6 +59,7 @@ const api = {
 
   // ── Support ───────────────────────────────────────────────────────────
   'support:submit':          ipc('support:submit'),
+  'support:list':            ipc('support:list'),
 
   // ── Forecasting ───────────────────────────────────────────────────────
   'forecast:liquidity':      ipc('forecast:liquidity'),
