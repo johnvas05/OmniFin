@@ -3,8 +3,9 @@ import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
 export const savingsGoals = mysqlTable('savings_goals', {
-  id:            varchar('id',   { length: 32 }).primaryKey().$defaultFn(() => createId()),
-  name:          varchar('name', { length: 255 }).notNull(),
+  id:            varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:        varchar('user_id', { length: 32 }).notNull().default(''),
+  name:          varchar('name',    { length: 255 }).notNull(),
   targetAmount:  double('target_amount').notNull(),
   currentAmount: double('current_amount').notNull().default(0),
   dueDate:       datetime('due_date',     { mode: 'date', fsp: 3 }),
@@ -13,6 +14,7 @@ export const savingsGoals = mysqlTable('savings_goals', {
 
 export const expenseGoals = mysqlTable('expense_goals', {
   id:                    varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:                varchar('user_id',     { length: 32 }).notNull().default(''),
   name:                  varchar('name',        { length: 255 }).notNull(),
   limitAmount:           double('limit_amount').notNull(),
   period:                mysqlEnum('period', ['daily', 'weekly', 'monthly', 'yearly']).notNull().default('monthly'),
@@ -23,6 +25,7 @@ export const expenseGoals = mysqlTable('expense_goals', {
 
 export const savingsPlans = mysqlTable('savings_plans', {
   id:             varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:         varchar('user_id', { length: 32 }).notNull().default(''),
   name:           varchar('name',    { length: 255 }).notNull(),
   goalId:         varchar('goal_id', { length: 32 }).references(() => savingsGoals.id),  // nullable — obligations are standalone
   amount:         double('amount').notNull(),

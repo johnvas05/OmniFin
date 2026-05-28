@@ -5,6 +5,7 @@ import { db } from '../database'
 import { portfolios, investmentAssets } from '../../shared/schema/portfolio'
 import { deWallets } from '../../shared/schema/wallet'
 import type { Portfolio, Asset, ConnectPortfolioInput } from '../../shared/schema'
+import type { AuthService } from './auth'
 
 export interface PortfolioService {
   list(): Promise<Portfolio[]>
@@ -42,12 +43,20 @@ function toAsset(row: AssetRow): Asset {
 }
 
 export class DatabasePortfolioService implements PortfolioService {
+  constructor(private authService: AuthService) {}
+
   async list(): Promise<Portfolio[]> {
-    const rows = await db.select().from(portfolios).orderBy(portfolios.createdAt)
+    const userId = this.authService.requireUserId()
+    const rows = await db
+      .select()
+      .from(portfolios)
+      .where(eq(portfolios.userId, userId))
+      .orderBy(portfolios.createdAt)
     return rows.map(toPortfolio)
   }
 
   async getAssets(portfolioId: string): Promise<Asset[]> {
+    this.authService.requireUserId()
     const rows = await db
       .select()
       .from(investmentAssets)
@@ -62,9 +71,11 @@ export class DatabasePortfolioService implements PortfolioService {
   }
 
   async connect(input: ConnectPortfolioInput): Promise<Portfolio> {
+    const userId = this.authService.requireUserId()
     const id = createId()
     await db.insert(portfolios).values({
       id,
+      userId,
       name:       input.name,
       platform:   input.platform,
       type:       input.type,

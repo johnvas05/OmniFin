@@ -19,6 +19,7 @@ export function validateIbanChecksum(iban: string): boolean {
 
 export const bankAccounts = mysqlTable('bank_accounts', {
   id:        varchar('id',         { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:    varchar('user_id',    { length: 32 }).notNull().default(''),
   bankName:  varchar('bank_name',  { length: 255 }).notNull(),
   iban:      varchar('iban',       { length: 34 }).notNull().unique(),
   balance:   double('balance').notNull().default(0),

@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const portfolios = mysqlTable('portfolios', {
   id:         varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:     varchar('user_id',  { length: 32 }).notNull().default(''),
   name:       varchar('name',     { length: 255 }).notNull(),
   platform:   varchar('platform', { length: 255 }).notNull(),
   type:       mysqlEnum('type', ['brokerage', 'crypto']).notNull().default('brokerage'),

@@ -2,8 +2,10 @@ import { eq, and, gte, sql } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { savingsGoals, expenseGoals, savingsPlans } from '../../shared/schema/goal'
+import { bankAccounts } from '../../shared/schema/bank'
 import { transactions } from '../../shared/schema/transaction'
 import type { Goal, CreateGoalInput, SavingsGoal, CreateObligationInput } from '../../shared/schema'
+import type { AuthService } from './auth'
 
 export interface GoalsService {
   create(input: CreateGoalInput): Promise<Goal>
@@ -60,19 +62,24 @@ function periodStart(period: 'daily' | 'weekly' | 'monthly' | 'yearly'): Date {
 }
 
 export class DatabaseGoalsService implements GoalsService {
+  constructor(private authService: AuthService) {}
+
   async list(): Promise<Goal[]> {
+    const userId = this.authService.requireUserId()
     const [s, e] = await Promise.all([
-      db.select().from(savingsGoals),
-      db.select().from(expenseGoals),
+      db.select().from(savingsGoals).where(eq(savingsGoals.userId, userId)),
+      db.select().from(expenseGoals).where(eq(expenseGoals.userId, userId)),
     ])
     return [...s.map(toSavings), ...e.map(toExpense)]
   }
 
   async create(input: CreateGoalInput): Promise<Goal> {
+    const userId = this.authService.requireUserId()
     const id = createId()
     if (input.type === 'savings') {
       await db.insert(savingsGoals).values({
         id,
+        userId,
         name:          input.name,
         targetAmount:  input.targetAmount,
         currentAmount: 0,
@@ -90,6 +97,7 @@ export class DatabaseGoalsService implements GoalsService {
     const threshold = input.notificationThreshold ?? 80
     await db.insert(expenseGoals).values({
       id,
+      userId,
       name:                  input.name,
       limitAmount:           input.limitAmount,
       period:                input.period ?? 'monthly',
@@ -114,12 +122,20 @@ export class DatabaseGoalsService implements GoalsService {
   }
 
   async getSpending(goalId: string): Promise<number> {
+    const userId = this.authService.requireUserId()
     const [row] = await db
       .select()
       .from(expenseGoals)
-      .where(eq(expenseGoals.id, goalId))
+      .where(and(eq(expenseGoals.id, goalId), eq(expenseGoals.userId, userId)))
       .limit(1)
     if (!row || !row.categoryId) return 0
+
+    // Only count transactions from this user's bank accounts
+    const userAccounts = await db
+      .select({ id: bankAccounts.id })
+      .from(bankAccounts)
+      .where(eq(bankAccounts.userId, userId))
+    if (userAccounts.length === 0) return 0
 
     const since = periodStart(row.period)
     const [agg] = await db
@@ -128,6 +144,7 @@ export class DatabaseGoalsService implements GoalsService {
       .where(and(
         eq(transactions.categoryId, row.categoryId),
         gte(transactions.date, since),
+        sql`${transactions.accountId} IN (${sql.join(userAccounts.map((a) => sql`${a.id}`), sql`, `)})`,
       ))
     return Math.abs(Number(agg?.total ?? 0))
   }
@@ -167,6 +184,7 @@ export class DatabaseGoalsService implements GoalsService {
   // ── UC11: Savings-plan obligation CRUD (obligations are standalone) ──────────
 
   async createObligation(input: CreateObligationInput): Promise<SavingsGoal> {
+    const userId = this.authService.requireUserId()
     const id     = createId()
     const months = Math.max(
       1,
@@ -177,6 +195,7 @@ export class DatabaseGoalsService implements GoalsService {
 
     await db.insert(savingsPlans).values({
       id,
+      userId,
       name:           input.name,
       amount:         input.amount,
       startDate:      input.startDate,
@@ -205,9 +224,11 @@ export class DatabaseGoalsService implements GoalsService {
   }
 
   async listAllObligations(): Promise<SavingsGoal[]> {
+    const userId = this.authService.requireUserId()
     const rows = await db
       .select()
       .from(savingsPlans)
+      .where(eq(savingsPlans.userId, userId))
       .orderBy(savingsPlans.dueDate)
     return rows.map((r) => ({
       id:             r.id,

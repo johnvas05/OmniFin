@@ -12,6 +12,7 @@ import type {
   AddExpenseInput,
 } from '../../shared/schema'
 import type { BankingService } from './banking'
+import type { AuthService } from './auth'
 
 export interface GroupService {
   create(input: CreateGroupInput): Promise<Group>
@@ -94,14 +95,19 @@ function toGroup(row: typeof groups.$inferSelect): Group {
 
 export class DatabaseGroupService implements GroupService {
   private bankingService: BankingService
+  private authService: AuthService
 
-  constructor(bankingService: BankingService) {
+  constructor(bankingService: BankingService, authService: AuthService) {
     this.bankingService = bankingService
+    this.authService    = authService
   }
+
   async create(input: CreateGroupInput): Promise<Group> {
+    const userId = this.authService.requireUserId()
     const id = createId()
     await db.insert(groups).values({
       id,
+      userId,
       name:        input.name,
       description: input.description ?? null,
     })
@@ -109,7 +115,8 @@ export class DatabaseGroupService implements GroupService {
   }
 
   async list(): Promise<Group[]> {
-    const rows = await db.select().from(groups)
+    const userId = this.authService.requireUserId()
+    const rows = await db.select().from(groups).where(eq(groups.userId, userId))
     return rows.map(toGroup)
   }
 

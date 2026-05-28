@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const nonLiquidAssets = mysqlTable('non_liquid_assets', {
   id:              varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:          varchar('user_id',  { length: 32 }).notNull().default(''),
   name:            varchar('name',     { length: 255 }).notNull(),
   category:        varchar('category', { length: 64 }).notNull(),
   estimatedValue:  double('estimated_value').notNull(),
