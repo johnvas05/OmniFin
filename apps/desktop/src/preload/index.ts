@@ -6,6 +6,11 @@ function ipc(channel: string) {
 }
 
 const api = {
+  // ── Auth ─────────────────────────────────────────────────────────────
+  'auth:login':              ipc('auth:login'),
+  'auth:logout':             ipc('auth:logout'),
+  'auth:currentUser':        ipc('auth:currentUser'),
+
   // ── Banking ──────────────────────────────────────────────────────────
   'bank:list':               ipc('bank:list'),
   'bank:connect':            ipc('bank:connect'),

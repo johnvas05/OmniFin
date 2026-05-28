@@ -1,9 +1,10 @@
-import { eq, sql, desc } from 'drizzle-orm'
+import { eq, sql, desc, inArray } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { bankAccounts } from '../../shared/schema/bank'
 import { merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
+import type { AuthService } from './auth'
 
 export interface BankingService {
   connect(input: ConnectBankInput): Promise<BankAccount>
@@ -45,6 +46,12 @@ async function withAutoCategory(rows: TxRow[]): Promise<Transaction[]> {
   })
 }
 
+// Returns all bank account IDs that belong to the given user
+async function getUserAccountIds(userId: string): Promise<string[]> {
+  const rows = await db.select({ id: bankAccounts.id }).from(bankAccounts).where(eq(bankAccounts.userId, userId))
+  return rows.map((r) => r.id)
+}
+
 // Deterministic small balance drift used by sync() in place of a real bank API.
 // When a real open-banking client lands, replace this with the live fetch.
 function pseudoRandomDelta(accountId: string): number {
@@ -57,8 +64,15 @@ function pseudoRandomDelta(accountId: string): number {
 }
 
 export class DatabaseBankingService implements BankingService {
+  constructor(private authService: AuthService) {}
+
   async getAccounts(): Promise<BankAccount[]> {
-    const rows = await db.select().from(bankAccounts).orderBy(bankAccounts.createdAt)
+    const userId = this.authService.requireUserId()
+    const rows = await db
+      .select()
+      .from(bankAccounts)
+      .where(eq(bankAccounts.userId, userId))
+      .orderBy(bankAccounts.createdAt)
     return rows.map((r) => ({
       id:       r.id,
       bankName: r.bankName,
@@ -70,9 +84,11 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async connect(input: ConnectBankInput): Promise<BankAccount> {
+    const userId = this.authService.requireUserId()
     const id = createId()
     await db.insert(bankAccounts).values({
       id,
+      userId,
       bankName: input.bankName,
       iban:     input.iban,
       balance:  input.initialBalance ?? 0,
@@ -90,6 +106,7 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async getTransactions(accountId: string): Promise<Transaction[]> {
+    this.authService.requireUserId()
     const rows = await db
       .select()
       .from(transactions)
@@ -99,14 +116,19 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async getAllTransactions(): Promise<Transaction[]> {
+    const userId = this.authService.requireUserId()
+    const accountIds = await getUserAccountIds(userId)
+    if (accountIds.length === 0) return []
     const rows = await db
       .select()
       .from(transactions)
+      .where(inArray(transactions.accountId, accountIds))
       .orderBy(desc(transactions.date))
     return withAutoCategory(rows)
   }
 
   async getTransactionById(id: string): Promise<Transaction | null> {
+    this.authService.requireUserId()
     const rows = await db
       .select()
       .from(transactions)
@@ -130,7 +152,11 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async getTotalBalance(): Promise<number> {
-    const rows = await db.select({ balance: bankAccounts.balance }).from(bankAccounts)
+    const userId = this.authService.requireUserId()
+    const rows = await db
+      .select({ balance: bankAccounts.balance })
+      .from(bankAccounts)
+      .where(eq(bankAccounts.userId, userId))
     return rows.reduce((sum, r) => sum + r.balance, 0)
   }
 }

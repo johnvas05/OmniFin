@@ -34,6 +34,7 @@ import type { PriceCheckService } from './services/priceCheck'
 import type { AssetService } from './services/assets'
 import type { SupportService } from './services/support'
 import type { ExportService } from './services/export'
+import type { AuthService } from './services/auth'
 
 // Type-safe IPC handler wrapper
 function handle<K extends keyof IpcAPI>(
@@ -46,6 +47,7 @@ function handle<K extends keyof IpcAPI>(
 }
 
 export interface ServiceDependencies {
+  auth:       AuthService
   banking:    BankingService
   portfolio:  PortfolioService
   groups:     GroupService
@@ -61,6 +63,11 @@ export interface ServiceDependencies {
 }
 
 export function registerAllHandlers(deps: ServiceDependencies): void {
+  // ── Auth ─────────────────────────────────────────────────────────────────
+  handle('auth:login',       (email, password) => deps.auth.login(email as string, password as string))
+  handle('auth:logout',      ()                => { deps.auth.logout(); return Promise.resolve() })
+  handle('auth:currentUser', ()                => deps.auth.getCurrentUser())
+
   // ── Banking ──────────────────────────────────────────────────────────────
   handle('bank:list',             ()           => deps.banking.getAccounts())
   handle('bank:connect',          (data)       => deps.banking.connect(data))
