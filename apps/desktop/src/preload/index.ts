@@ -57,6 +57,13 @@ const api = {
   'goal:spending':           ipc('goal:spending'),
   'goal:savingsPlan':        ipc('goal:savingsPlan'),
 
+  // ── Obligations (UC11) ────────────────────────────────────────────────
+  'obligation:create':       ipc('obligation:create'),
+  'obligation:list':         ipc('obligation:list'),
+  'obligation:listAll':      ipc('obligation:listAll'),
+  'obligation:reserve':      ipc('obligation:reserve'),
+  'obligation:delete':       ipc('obligation:delete'),
+
   // ── Categories ────────────────────────────────────────────────────────
   'category:list':           ipc('category:list'),
   'category:assign':         ipc('category:assign'),
@@ -65,6 +72,7 @@ const api = {
 
   // ── Support ───────────────────────────────────────────────────────────
   'support:submit':          ipc('support:submit'),
+  'support:list':            ipc('support:list'),
 
   // ── Forecasting ───────────────────────────────────────────────────────
   'forecast:liquidity':      ipc('forecast:liquidity'),

@@ -253,11 +253,10 @@ function NewsSnippet({ article }: { article: NewsArticle }) {
 export default function Dashboard(): React.JSX.Element {
   const navigate = useNavigate()
   const { isLoading: accsLoading } = useAccounts()
-  const { accounts, totalBalance } = useAccountStore()
+  const { accounts } = useAccountStore()
 
   const {
     forecastPoints,
-    netWorth,
     portfolios,
     allAssets,
     goals,
