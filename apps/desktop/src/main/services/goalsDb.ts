@@ -4,7 +4,6 @@ import { db } from '../database'
 import { expenseGoals, savingsGoals } from '../../shared/schema/goal'
 import { transactions } from '../../shared/schema/transaction'
 import type { Goal, CreateGoalInput, SavingsGoal } from '../../shared/schema'
-import type { GoalsService } from './goals'
 
 function periodStart(period: 'daily' | 'weekly' | 'monthly' | 'yearly'): Date {
   const now = new Date()
@@ -25,7 +24,8 @@ function periodStart(period: 'daily' | 'weekly' | 'monthly' | 'yearly'): Date {
   }
 }
 
-export class DatabaseGoalsService implements GoalsService {
+// Legacy service — not used by index.ts (which imports from goals.ts). Kept for reference.
+export class DatabaseGoalsService {
   async create(input: CreateGoalInput): Promise<Goal> {
     const id = createId()
 
@@ -47,20 +47,23 @@ export class DatabaseGoalsService implements GoalsService {
       }
     }
 
+    const threshold = input.notificationThreshold ?? 80
     await db.insert(expenseGoals).values({
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId ?? null,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId ?? null,
+      notificationThreshold: threshold,
     })
     return {
-      type:        'expense',
+      type:                  'expense',
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId,
+      notificationThreshold: threshold,
     }
   }
 
@@ -71,12 +74,13 @@ export class DatabaseGoalsService implements GoalsService {
     ])
 
     const expense: Goal[] = expRows.map((r) => ({
-      type:        'expense' as const,
-      id:          r.id,
-      name:        r.name,
-      limitAmount: r.limitAmount,
-      period:      r.period,
-      categoryId:  r.categoryId ?? undefined,
+      type:                  'expense' as const,
+      id:                    r.id,
+      name:                  r.name,
+      limitAmount:           r.limitAmount,
+      period:                r.period,
+      categoryId:            r.categoryId ?? undefined,
+      notificationThreshold: r.notificationThreshold ?? 80,
     }))
 
     const savings: Goal[] = savRows.map((r) => ({
@@ -133,6 +137,7 @@ export class DatabaseGoalsService implements GoalsService {
 
     return {
       id:             `sp-${goalId}`,
+      name:           goal.name,
       goalId,
       amount:         goal.targetAmount,
       startDate:      start,

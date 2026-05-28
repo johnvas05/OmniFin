@@ -1,4 +1,4 @@
-import { mysqlTable, varchar, double, boolean, timestamp, datetime, mysqlEnum } from 'drizzle-orm/mysql-core'
+import { mysqlTable, varchar, double, boolean, int, timestamp, datetime, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
@@ -12,12 +12,13 @@ export const savingsGoals = mysqlTable('savings_goals', {
 })
 
 export const expenseGoals = mysqlTable('expense_goals', {
-  id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
-  name:        varchar('name',        { length: 255 }).notNull(),
-  limitAmount: double('limit_amount').notNull(),
-  period:      mysqlEnum('period', ['daily', 'weekly', 'monthly', 'yearly']).notNull().default('monthly'),
-  categoryId:  varchar('category_id', { length: 32 }),
-  createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
+  id:                    varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:                  varchar('name',        { length: 255 }).notNull(),
+  limitAmount:           double('limit_amount').notNull(),
+  period:                mysqlEnum('period', ['daily', 'weekly', 'monthly', 'yearly']).notNull().default('monthly'),
+  categoryId:            varchar('category_id', { length: 32 }),
+  notificationThreshold: int('notification_threshold').notNull().default(80),
+  createdAt:             timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const savingsPlans = mysqlTable('savings_plans', {
@@ -43,12 +44,13 @@ const SavingsGoalRowSchema = z.object({
 })
 
 const ExpenseGoalRowSchema = z.object({
-  type:        z.literal('expense'),
-  id:          z.string(),
-  name:        z.string(),
-  limitAmount: z.number(),
-  period:      z.enum(['daily', 'weekly', 'monthly', 'yearly']),
-  categoryId:  z.string().nullable().optional(),
+  type:                  z.literal('expense'),
+  id:                    z.string(),
+  name:                  z.string(),
+  limitAmount:           z.number(),
+  period:                z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+  categoryId:            z.string().nullable().optional(),
+  notificationThreshold: z.number().int().min(1).max(99).default(80),
 })
 
 export const GoalSchema = z.discriminatedUnion('type', [
@@ -64,11 +66,12 @@ export const CreateGoalInput = z.discriminatedUnion('type', [
     dueDate:      z.date().optional(),
   }),
   z.object({
-    type:        z.literal('expense'),
-    name:        z.string().min(1),
-    limitAmount: z.number().positive(),
-    period:      z.enum(['daily', 'weekly', 'monthly', 'yearly']).default('monthly'),
-    categoryId:  z.string().optional(),
+    type:                  z.literal('expense'),
+    name:                  z.string().min(1),
+    limitAmount:           z.number().positive(),
+    period:                z.enum(['daily', 'weekly', 'monthly', 'yearly']).default('monthly'),
+    categoryId:            z.string().optional(),
+    notificationThreshold: z.number().int().min(1).max(99).default(80).optional(),
   }),
 ])
 

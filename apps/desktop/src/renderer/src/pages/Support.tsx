@@ -1,15 +1,16 @@
 import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { SupportFormInput, SupportTicket } from '../../../shared/schema'
 
 type Category = SupportFormInput['category']
 type Status   = SupportTicket['status']
 
-const CATEGORIES: { value: Category; label: string }[] = [
-  { value: 'general',          label: 'General Question' },
-  { value: 'bug',              label: 'Bug Report' },
-  { value: 'platform_request', label: 'Platform Request' },
-  { value: 'billing',          label: 'Billing' },
-  { value: 'other',            label: 'Other' },
+const CATEGORIES: { value: Category; label: string; icon: string; desc: string }[] = [
+  { value: 'general',          label: 'General Question',   icon: '💬', desc: 'Anything you need help with' },
+  { value: 'bug',              label: 'Bug Report',         icon: '🐛', desc: 'Something is not working correctly' },
+  { value: 'platform_request', label: 'Platform Request',   icon: '🔗', desc: 'Request a new bank or broker' },
+  { value: 'billing',          label: 'Billing',            icon: '💳', desc: 'Subscription or payment questions' },
+  { value: 'other',            label: 'Other',              icon: '📋', desc: 'Something else entirely' },
 ]
 
 const STATUS_COLOR: Record<Status, string> = {
@@ -46,8 +47,13 @@ const labelStyle: React.CSSProperties = {
   marginBottom: '0.375rem',
 }
 
+type SubmitStep = 'category' | 'ai_offer' | 'form'
+
 export default function Support(): React.JSX.Element {
+  const navigate = useNavigate()
+
   const [tab, setTab]               = useState<'submit' | 'tickets'>('submit')
+  const [step, setStep]             = useState<SubmitStep>('category')
   const [category, setCategory]     = useState<Category>('general')
   const [subject, setSubject]       = useState('')
   const [description, setDescription] = useState('')
@@ -59,6 +65,14 @@ export default function Support(): React.JSX.Element {
   useEffect(() => {
     if (tab === 'tickets') loadTickets()
   }, [tab])
+
+  function resetSubmitFlow() {
+    setStep('category')
+    setCategory('general')
+    setSubject('')
+    setDescription('')
+    setSubmitted(false)
+  }
 
   async function loadTickets(): Promise<void> {
     setLoading(true)
@@ -78,13 +92,13 @@ export default function Support(): React.JSX.Element {
       setSubmitted(true)
       setSubject('')
       setDescription('')
-      setCategory('general')
     } finally {
       setSubmitting(false)
     }
   }
 
   const canSubmit = !submitting && subject.trim().length > 0 && description.length >= 10
+  const selectedCategory = CATEGORIES.find((c) => c.value === category)!
 
   return (
     <div style={{ padding: '2rem', maxWidth: 720, margin: '0 auto' }}>
@@ -118,7 +132,7 @@ export default function Support(): React.JSX.Element {
         ))}
       </div>
 
-      {/* Submit form */}
+      {/* ── Submit flow ── */}
       {tab === 'submit' && (
         submitted ? (
           <div style={{
@@ -136,7 +150,7 @@ export default function Support(): React.JSX.Element {
               Your request has been saved. View it anytime in the My Tickets tab.
             </p>
             <button
-              onClick={() => setSubmitted(false)}
+              onClick={resetSubmitFlow}
               style={{
                 padding:      '0.5rem 1.25rem',
                 background:   'var(--color-accent)',
@@ -151,19 +165,128 @@ export default function Support(): React.JSX.Element {
               Submit another ticket
             </button>
           </div>
+
+        ) : step === 'category' ? (
+
+          /* Step 1 — Category selection */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <p style={{ fontSize: '0.9rem', color: 'var(--color-text)', fontWeight: 600 }}>
+              What do you need help with?
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '0.75rem' }}>
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat.value}
+                  onClick={() => { setCategory(cat.value); setStep('ai_offer') }}
+                  style={{
+                    background:   category === cat.value ? 'rgba(0,200,150,0.1)' : 'var(--color-surface)',
+                    border:       `1px solid ${category === cat.value ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                    borderRadius: 8,
+                    padding:      '1rem',
+                    cursor:       'pointer',
+                    textAlign:    'left',
+                    display:      'flex',
+                    flexDirection:'column',
+                    gap:          '0.4rem',
+                    fontFamily:   'inherit',
+                    transition:   'border-color 0.15s',
+                  }}
+                >
+                  <span style={{ fontSize: '1.4rem' }}>{cat.icon}</span>
+                  <span style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--color-text)' }}>{cat.label}</span>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)', lineHeight: 1.4 }}>{cat.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+        ) : step === 'ai_offer' ? (
+
+          /* Step 2 — AI assistant offer */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <button
+              onClick={() => setStep('category')}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.8rem', fontFamily: 'inherit', textAlign: 'left', width: 'fit-content' }}
+            >
+              ← Back
+            </button>
+            <div
+              style={{
+                background:   'var(--color-surface)',
+                border:       '1px solid var(--color-border)',
+                borderRadius: 10,
+                padding:      '2rem',
+                textAlign:    'center',
+                display:      'flex',
+                flexDirection:'column',
+                alignItems:   'center',
+                gap:          '1rem',
+              }}
+            >
+              <span style={{ fontSize: '2.5rem' }}>🤖</span>
+              <div>
+                <p style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--color-text)', marginBottom: '0.5rem' }}>
+                  Try our AI assistant first
+                </p>
+                <p style={{ fontSize: '0.875rem', color: 'var(--color-muted)', lineHeight: 1.6, maxWidth: '380px' }}>
+                  For <strong style={{ color: 'var(--color-text)' }}>{selectedCategory.label}</strong> issues,
+                  our AI assistant may be able to help you right away — no waiting required.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center', width: '100%' }}>
+                <button
+                  onClick={() => navigate('/agent')}
+                  style={{
+                    flex:         '1 1 180px',
+                    padding:      '0.625rem 1.25rem',
+                    background:   'var(--color-accent)',
+                    color:        '#fff',
+                    border:       'none',
+                    borderRadius: 6,
+                    cursor:       'pointer',
+                    fontWeight:   600,
+                    fontSize:     '0.875rem',
+                    fontFamily:   'inherit',
+                  }}
+                >
+                  🤖 Try AI Assistant
+                </button>
+                <button
+                  onClick={() => setStep('form')}
+                  style={{
+                    flex:         '1 1 180px',
+                    padding:      '0.625rem 1.25rem',
+                    background:   'var(--color-bg)',
+                    color:        'var(--color-text)',
+                    border:       '1px solid var(--color-border)',
+                    borderRadius: 6,
+                    cursor:       'pointer',
+                    fontWeight:   500,
+                    fontSize:     '0.875rem',
+                    fontFamily:   'inherit',
+                  }}
+                >
+                  Contact Support directly →
+                </button>
+              </div>
+            </div>
+          </div>
+
         ) : (
+
+          /* Step 3 — Contact form */
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <div>
-              <label style={labelStyle}>Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as Category)}
-                style={inputStyle}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.25rem' }}>
+              <button
+                type="button"
+                onClick={() => setStep('ai_offer')}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.8rem', fontFamily: 'inherit' }}
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>{c.label}</option>
-                ))}
-              </select>
+                ← Back
+              </button>
+              <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>
+                Category: <strong style={{ color: 'var(--color-text)' }}>{selectedCategory.icon} {selectedCategory.label}</strong>
+              </span>
             </div>
 
             <div>
@@ -219,7 +342,7 @@ export default function Support(): React.JSX.Element {
         )
       )}
 
-      {/* My Tickets */}
+      {/* ── My Tickets ── */}
       {tab === 'tickets' && (
         loading ? (
           <p style={{ color: 'var(--color-muted)', fontSize: '0.875rem' }}>Loading…</p>
