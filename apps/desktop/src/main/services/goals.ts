@@ -1,9 +1,9 @@
 import { eq, and, gte, sql } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
-import { savingsGoals, expenseGoals } from '../../shared/schema/goal'
+import { savingsGoals, expenseGoals, savingsPlans } from '../../shared/schema/goal'
 import { transactions } from '../../shared/schema/transaction'
-import type { Goal, CreateGoalInput, SavingsGoal } from '../../shared/schema'
+import type { Goal, CreateGoalInput, SavingsGoal, CreateObligationInput } from '../../shared/schema'
 
 export interface GoalsService {
   create(input: CreateGoalInput): Promise<Goal>
@@ -11,6 +11,12 @@ export interface GoalsService {
   delete(goalId: string): Promise<void>
   getSavingsPlan(goalId: string): Promise<SavingsGoal | null>
   getSpending(goalId: string): Promise<number>
+  // UC11 – savings plan obligations (standalone, no parent goal required)
+  createObligation(input: CreateObligationInput): Promise<SavingsGoal>
+  listObligations(): Promise<SavingsGoal[]>
+  listAllObligations(): Promise<SavingsGoal[]>
+  reserveAmount(planId: string, amount: number): Promise<void>
+  deleteObligation(planId: string): Promise<void>
 }
 
 type SavingsRow = typeof savingsGoals.$inferSelect
@@ -29,12 +35,13 @@ function toSavings(row: SavingsRow): Goal {
 
 function toExpense(row: ExpenseRow): Goal {
   return {
-    type:        'expense',
-    id:          row.id,
-    name:        row.name,
-    limitAmount: row.limitAmount,
-    period:      row.period,
-    categoryId:  row.categoryId ?? undefined,
+    type:                  'expense',
+    id:                    row.id,
+    name:                  row.name,
+    limitAmount:           row.limitAmount,
+    period:                row.period,
+    categoryId:            row.categoryId ?? undefined,
+    notificationThreshold: row.notificationThreshold ?? 80,
   }
 }
 
@@ -80,20 +87,23 @@ export class DatabaseGoalsService implements GoalsService {
         dueDate:       input.dueDate,
       }
     }
+    const threshold = input.notificationThreshold ?? 80
     await db.insert(expenseGoals).values({
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId ?? null,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId ?? null,
+      notificationThreshold: threshold,
     })
     return {
-      type:        'expense',
+      type:                  'expense',
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId,
+      notificationThreshold: threshold,
     }
   }
 
@@ -142,6 +152,7 @@ export class DatabaseGoalsService implements GoalsService {
 
     return {
       id:             `sp-${goalId}`,
+      name:           row.name,
       goalId,
       amount:         row.targetAmount,
       startDate:      start,
@@ -151,5 +162,85 @@ export class DatabaseGoalsService implements GoalsService {
       progress,
       recurring:      false,
     }
+  }
+
+  // ── UC11: Savings-plan obligation CRUD (obligations are standalone) ──────────
+
+  async createObligation(input: CreateObligationInput): Promise<SavingsGoal> {
+    const id     = createId()
+    const months = Math.max(
+      1,
+      (input.dueDate.getFullYear() - input.startDate.getFullYear()) * 12 +
+        (input.dueDate.getMonth() - input.startDate.getMonth()),
+    )
+    const monthlyAmount = Math.round((input.amount / months) * 100) / 100
+
+    await db.insert(savingsPlans).values({
+      id,
+      name:           input.name,
+      amount:         input.amount,
+      startDate:      input.startDate,
+      dueDate:        input.dueDate,
+      monthlyAmount,
+      reservedAmount: 0,
+      progress:       0,
+      recurring:      input.recurring ?? false,
+    })
+
+    return {
+      id,
+      name:           input.name,
+      amount:         input.amount,
+      startDate:      input.startDate,
+      dueDate:        input.dueDate,
+      monthlyAmount,
+      reservedAmount: 0,
+      progress:       0,
+      recurring:      input.recurring ?? false,
+    }
+  }
+
+  async listObligations(): Promise<SavingsGoal[]> {
+    return this.listAllObligations()
+  }
+
+  async listAllObligations(): Promise<SavingsGoal[]> {
+    const rows = await db
+      .select()
+      .from(savingsPlans)
+      .orderBy(savingsPlans.dueDate)
+    return rows.map((r) => ({
+      id:             r.id,
+      name:           r.name,
+      goalId:         r.goalId ?? undefined,
+      amount:         r.amount,
+      startDate:      r.startDate,
+      dueDate:        r.dueDate,
+      monthlyAmount:  r.monthlyAmount,
+      reservedAmount: r.reservedAmount,
+      progress:       r.progress,
+      recurring:      r.recurring,
+    }))
+  }
+
+  async reserveAmount(planId: string, amount: number): Promise<void> {
+    const [row] = await db
+      .select()
+      .from(savingsPlans)
+      .where(eq(savingsPlans.id, planId))
+      .limit(1)
+    if (!row) return
+
+    const newReserved = Math.min(row.reservedAmount + amount, row.amount)
+    const newProgress = Math.round((newReserved / row.amount) * 100)
+
+    await db
+      .update(savingsPlans)
+      .set({ reservedAmount: newReserved, progress: newProgress })
+      .where(eq(savingsPlans.id, planId))
+  }
+
+  async deleteObligation(planId: string): Promise<void> {
+    await db.delete(savingsPlans).where(eq(savingsPlans.id, planId))
   }
 }
