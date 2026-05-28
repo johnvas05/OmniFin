@@ -7,7 +7,7 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
 import Toast from '../components/ui/Toast'
-import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance, Transaction } from '@shared/schema'
+import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance, Transaction, BankAccount } from '@shared/schema'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)
@@ -218,28 +218,43 @@ function LinkTransactionModal({
   members: { id: string; name: string }[]
   onLink: (groupId: string, transactionId: string, paidById: string, splitAmong: string[]) => Promise<unknown>
 }) {
-  const [allTx,      setAllTx]      = useState<Transaction[]>([])
-  const [loading,    setLoading]    = useState(false)
-  const [search,     setSearch]     = useState('')
-  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
-  const [paidById,   setPaidById]   = useState('')
-  const [splitAmong, setSplitAmong] = useState<string[]>([])
-  const [error,      setError]      = useState('')
-  const [saving,     setSaving]     = useState(false)
+  const [step,        setStep]        = useState<'account' | 'transaction'>('account')
+  const [accounts,    setAccounts]    = useState<BankAccount[]>([])
+  const [selectedAcc, setSelectedAcc] = useState<BankAccount | null>(null)
+  const [loadingAcc,  setLoadingAcc]  = useState(false)
+  const [allTx,       setAllTx]       = useState<Transaction[]>([])
+  const [loading,     setLoading]     = useState(false)
+  const [search,      setSearch]      = useState('')
+  const [selectedTx,  setSelectedTx]  = useState<Transaction | null>(null)
+  const [paidById,    setPaidById]    = useState('')
+  const [splitAmong,  setSplitAmong]  = useState<string[]>([])
+  const [error,       setError]       = useState('')
+  const [saving,      setSaving]      = useState(false)
 
   useEffect(() => {
     if (!open) return
-    setLoading(true)
-    window.api['bank:allTransactions']()
-      .then((txs: Transaction[]) => {
-        // Only show expenses (negative amounts)
-        setAllTx(txs.filter((t) => t.amount < 0))
-        setLoading(false)
-      })
-      .catch((err: unknown) => { console.error(err); setLoading(false) })
+    setLoadingAcc(true)
+    window.api['bank:list']()
+      .then((accs) => { setAccounts(accs); setLoadingAcc(false) })
+      .catch((err: unknown) => { console.error(err); setLoadingAcc(false) })
   }, [open])
 
+  async function handleSelectAccount(acc: BankAccount) {
+    setSelectedAcc(acc)
+    setStep('transaction')
+    setLoading(true)
+    try {
+      const txs = await window.api['bank:transactions'](acc.id)
+      setAllTx(txs.filter((t) => t.amount < 0))
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const reset = () => {
+    setStep('account'); setSelectedAcc(null); setAllTx([])
     setSearch(''); setSelectedTx(null); setPaidById(''); setSplitAmong([]); setError('')
   }
 
@@ -268,10 +283,74 @@ function LinkTransactionModal({
 
   return (
     <Modal open={open} onClose={() => { reset(); onClose() }} title="Link Transaction" width={560}>
-      {loading ? (
+      {step === 'account' ? (
+        loadingAcc ? (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Spinner size={24} /></div>
+        ) : accounts.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-muted)', fontSize: '0.875rem' }}>
+            No bank accounts connected. Connect an account first.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)' }}>
+              Select the account to pull transactions from:
+            </p>
+            {accounts.map((acc) => (
+              <button
+                key={acc.id}
+                onClick={() => handleSelectAccount(acc)}
+                style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '0.75rem 1rem',
+                  background: 'var(--color-surface)',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: '0.5rem',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  transition: 'border-color 0.15s',
+                  textAlign: 'left',
+                  width: '100%',
+                }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-accent)' }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-border)' }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-text)' }}>
+                    {acc.label ?? acc.bankName}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
+                    {acc.iban}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontWeight: 700, color: 'var(--color-accent)', fontSize: '0.9rem' }}>
+                    {new Intl.NumberFormat('el-GR', { style: 'currency', currency: acc.currency }).format(acc.balance)}
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)', marginTop: '0.1rem' }}>
+                    {acc.bankName}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )
+      ) : loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Spinner size={24} /></div>
       ) : (
         <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
+            <button
+              onClick={() => setStep('account')}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.8rem', fontFamily: 'inherit' }}
+            >
+              ← Change account
+            </button>
+            {selectedAcc && (
+              <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>
+                · <strong style={{ color: 'var(--color-text)' }}>{selectedAcc.label ?? selectedAcc.bankName}</strong>
+              </span>
+            )}
+          </div>
           <Input
             label="Search transactions"
             placeholder="Filter by merchant or description…"
