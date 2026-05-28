@@ -23,10 +23,12 @@ import type {
   Goal,
   CreateGoalInput,
   SavingsGoal,
+  CreateObligationInput,
   Category,
   AssignCategoryInput,
   CreateCategoryInput,
   SupportFormInput,
+  SupportTicket,
   ForecastPoint,
 } from './schema'
 
@@ -90,12 +92,19 @@ export type IpcAPI = {
   'news:preferences':     () => Promise<NewsPreference>
   'news:favicon':         (domain: string) => Promise<string>
 
-  // ── Goals (UC5, UC11) ──────────────────────────────
+  // ── Goals (UC5) ────────────────────────────────────
   'goal:create':      (data: CreateGoalInput) => Promise<Goal>
   'goal:list':        () => Promise<Goal[]>
   'goal:delete':      (goalId: string) => Promise<void>
   'goal:spending':    (goalId: string) => Promise<number>
   'goal:savingsPlan': (goalId: string) => Promise<SavingsGoal | null>
+
+  // ── Obligations (UC11) ─────────────────────────────
+  'obligation:create':  (data: CreateObligationInput) => Promise<SavingsGoal>
+  'obligation:list':    () => Promise<SavingsGoal[]>
+  'obligation:listAll': () => Promise<SavingsGoal[]>
+  'obligation:reserve': (planId: string, amount: number) => Promise<void>
+  'obligation:delete':  (planId: string) => Promise<void>
 
   // ── Categories (UC10) ──────────────────────────────
   'category:list':         () => Promise<Category[]>
@@ -105,6 +114,7 @@ export type IpcAPI = {
 
   // ── Support (UC6) ──────────────────────────────────
   'support:submit': (data: SupportFormInput) => Promise<void>
+  'support:list':   () => Promise<SupportTicket[]>
 
   // ── Forecasting (UC8) ──────────────────────────────
   'forecast:liquidity': (period: '1w' | '1m' | '1y') => Promise<ForecastPoint[]>

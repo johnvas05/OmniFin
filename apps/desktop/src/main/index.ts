@@ -26,7 +26,7 @@ import { DatabaseSupportService }   from './services/support'
 // UC4 Price check — procedural (synthetic comparisons).
 import { AgentService, MockAgentService }      from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
-import { MockLiquidityService }                from './services/liquidity'
+import { DatabaseLiquidityService }            from './services/liquidity'
 import { MockPriceCheckService }               from './services/priceCheck'
 import { ReportExportService }                 from './services/export'
 
@@ -59,8 +59,10 @@ function createWindow(): void {
 
   // Surface renderer errors in terminal during dev
   if (is.dev) {
-    mainWindow.webContents.on('console-message', (_e, level, message, line, source) => {
-      if (level >= 2) console.error(`[renderer] ${message}  (${source}:${line})`)
+    // Use the new event-object form (the positional-arg form is deprecated in Electron 34+)
+    mainWindow.webContents.on('console-message', (event) => {
+      if (event.level === 'warning' || event.level === 'error')
+        console.error(`[renderer] ${event.message}  (${event.sourceId}:${event.lineNumber})`)
     })
   }
 
@@ -124,7 +126,7 @@ app.whenReady().then(async () => {
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
     goals,
-    liquidity:  new MockLiquidityService(banking),
+    liquidity:  new DatabaseLiquidityService(),
     priceCheck: new MockPriceCheckService(),
     assets,
     support:    new DatabaseSupportService(),

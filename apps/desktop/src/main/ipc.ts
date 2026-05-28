@@ -114,6 +114,13 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('goal:spending',    (goalId) => deps.goals.getSpending(goalId as string))
   handle('goal:savingsPlan', (goalId) => deps.goals.getSavingsPlan(goalId as string))
 
+  // ── Obligations (UC11) ────────────────────────────────────────────────────
+  handle('obligation:create',  (data)           => deps.goals.createObligation(data))
+  handle('obligation:list',    ()               => deps.goals.listObligations())
+  handle('obligation:listAll', ()               => deps.goals.listAllObligations())
+  handle('obligation:reserve', (planId, amount) => deps.goals.reserveAmount(planId as string, amount as number))
+  handle('obligation:delete',  (planId)         => deps.goals.deleteObligation(planId as string))
+
   // ── Categories ────────────────────────────────────────────────────────────
   handle('category:list',         ()                     => deps.categories.list())
   handle('category:assign',       (data)                 => deps.categories.assign(data))
@@ -122,6 +129,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── Support ───────────────────────────────────────────────────────────────
   handle('support:submit', (data) => deps.support.submit(data))
+  handle('support:list',   ()     => deps.support.list())
 
   // ── Forecasting ───────────────────────────────────────────────────────────
   handle('forecast:liquidity', (period) => deps.liquidity.forecast(period as '1w' | '1m' | '1y'))

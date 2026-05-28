@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { validateIbanChecksum } from '../../../shared/schema/bank'
 import { useAccounts } from '../hooks/useAccounts'
 import { useAccountStore } from '../stores/accountStore'
 import AccountCard from '../components/domain/AccountCard'
@@ -38,11 +39,12 @@ function maskIban(iban: string): string {
 }
 
 function validateIban(iban: string): string | null {
-  const raw = iban.replace(/\s+/g, '')
+  const raw = iban.replace(/\s+/g, '').toUpperCase()
   if (!raw) return 'IBAN is required'
   if (raw.length < 15) return 'IBAN must be at least 15 characters'
   if (raw.length > 34) return 'IBAN must be at most 34 characters'
-  if (!/^[A-Z]{2}/.test(raw.toUpperCase())) return 'IBAN must start with a 2-letter country code'
+  if (!/^[A-Z]{2}/.test(raw)) return 'IBAN must start with a 2-letter country code'
+  if (!validateIbanChecksum(raw)) return 'Invalid IBAN — checksum failed'
   return null
 }
 
@@ -85,7 +87,15 @@ const EMPTY_WIZARD: WizardState = {
 
 export default function Accounts(): React.JSX.Element {
   const { accounts, isLoading, sync, connect, deleteAccount } = useAccounts()
-  const { selectedAccountId, selectAccount, totalBalance } = useAccountStore()
+  const { selectedAccountId, selectAccount } = useAccountStore()
+
+  // Per-currency balance breakdown (mirrors Dashboard logic)
+  const balancesByCurrency = accounts.reduce<Record<string, number>>((acc, a) => {
+    acc[a.currency] = (acc[a.currency] ?? 0) + a.balance
+    return acc
+  }, {})
+  const eurTotal        = balancesByCurrency['EUR'] ?? 0
+  const otherCurrencies = Object.entries(balancesByCurrency).filter(([c]) => c !== 'EUR')
   const navigate = useNavigate()
 
   // ── Modal visibility ──────────────────────────────────────────────────────
@@ -350,9 +360,24 @@ export default function Accounts(): React.JSX.Element {
         <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginBottom: '0.25rem' }}>Total Balance</div>
-            <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-0.5px' }}>
-              {isLoading ? '—' : formatBalance(totalBalance, 'EUR')}
-            </div>
+            {isLoading ? (
+              <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>—</div>
+            ) : (
+              <>
+                <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>
+                  {formatBalance(eurTotal, 'EUR')}
+                </div>
+                {otherCurrencies.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.35rem' }}>
+                    {otherCurrencies.map(([currency, amount]) => (
+                      <span key={currency} style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--color-text)', opacity: 0.75 }}>
+                        {formatBalance(amount, currency)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <div style={{ height: '3rem', width: '1px', background: 'var(--color-border)' }} />
           <div>
