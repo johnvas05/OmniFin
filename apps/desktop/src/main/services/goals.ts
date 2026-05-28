@@ -35,12 +35,13 @@ function toSavings(row: SavingsRow): Goal {
 
 function toExpense(row: ExpenseRow): Goal {
   return {
-    type:        'expense',
-    id:          row.id,
-    name:        row.name,
-    limitAmount: row.limitAmount,
-    period:      row.period,
-    categoryId:  row.categoryId ?? undefined,
+    type:                  'expense',
+    id:                    row.id,
+    name:                  row.name,
+    limitAmount:           row.limitAmount,
+    period:                row.period,
+    categoryId:            row.categoryId ?? undefined,
+    notificationThreshold: row.notificationThreshold ?? 80,
   }
 }
 
@@ -86,20 +87,23 @@ export class DatabaseGoalsService implements GoalsService {
         dueDate:       input.dueDate,
       }
     }
+    const threshold = input.notificationThreshold ?? 80
     await db.insert(expenseGoals).values({
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId ?? null,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId ?? null,
+      notificationThreshold: threshold,
     })
     return {
-      type:        'expense',
+      type:                  'expense',
       id,
-      name:        input.name,
-      limitAmount: input.limitAmount,
-      period:      input.period ?? 'monthly',
-      categoryId:  input.categoryId,
+      name:                  input.name,
+      limitAmount:           input.limitAmount,
+      period:                input.period ?? 'monthly',
+      categoryId:            input.categoryId,
+      notificationThreshold: threshold,
     }
   }
 

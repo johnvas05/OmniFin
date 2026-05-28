@@ -22,14 +22,14 @@ const PERIOD_OPTIONS = [
 // ── Expense Goal Card ─────────────────────────────────────────────────────────
 function ExpenseGoalCard({
   id, name, limitAmount, period,
-  spent, onDelete,
+  spent, notificationThreshold, onDelete,
 }: {
   id: string; name: string; limitAmount: number; period: string
-  spent: number; onDelete: (id: string) => void
+  spent: number; notificationThreshold: number; onDelete: (id: string) => void
 }) {
   const pct  = Math.round(Math.min((spent / limitAmount) * 100, 100))
   const over = spent >= limitAmount
-  const near = !over && pct >= 80
+  const near = !over && pct >= notificationThreshold
 
   return (
     <Card style={{ padding: 0 }}>
@@ -74,7 +74,7 @@ function ExpenseGoalCard({
         )}
         {near && !over && (
           <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', background: 'rgba(245,158,11,0.1)', borderRadius: '0.375rem', border: '1px solid rgba(245,158,11,0.3)', fontSize: '0.78rem', color: 'var(--color-warning)' }}>
-            ⚡ You have used {pct}% of your budget — only {fmt(limitAmount - spent)} remaining.
+            ⚡ You have used {pct}% of your budget (notification at {notificationThreshold}%) — only {fmt(limitAmount - spent)} remaining.
           </div>
         )}
       </div>
@@ -147,17 +147,19 @@ function SavingsGoalCard({
 
 // ── Create Goal Modal ─────────────────────────────────────────────────────────
 function CreateGoalModal({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (d: CreateGoalInput) => Promise<void> }) {
-  const [type,        setType]        = useState<'expense' | 'savings'>('expense')
-  const [name,        setName]        = useState('')
-  const [limitAmount, setLimitAmount] = useState('')
-  const [targetAmount,setTargetAmount]= useState('')
-  const [period,      setPeriod]      = useState('monthly')
-  const [dueDate,     setDueDate]     = useState('')
-  const [error,       setError]       = useState('')
-  const [saving,      setSaving]      = useState(false)
+  const [type,                  setType]                  = useState<'expense' | 'savings'>('expense')
+  const [name,                  setName]                  = useState('')
+  const [limitAmount,           setLimitAmount]           = useState('')
+  const [targetAmount,          setTargetAmount]          = useState('')
+  const [period,                setPeriod]                = useState('monthly')
+  const [dueDate,               setDueDate]               = useState('')
+  const [notificationThreshold, setNotificationThreshold] = useState(80)
+  const [error,                 setError]                 = useState('')
+  const [saving,                setSaving]                = useState(false)
 
   const reset = () => {
-    setName(''); setLimitAmount(''); setTargetAmount(''); setPeriod('monthly'); setDueDate(''); setError('')
+    setName(''); setLimitAmount(''); setTargetAmount(''); setPeriod('monthly')
+    setDueDate(''); setNotificationThreshold(80); setError('')
   }
 
   const handleSubmit = async () => {
@@ -169,6 +171,7 @@ function CreateGoalModal({ open, onClose, onCreate }: { open: boolean; onClose: 
           name: name.trim(),
           limitAmount: parseFloat(limitAmount),
           period: period as 'daily' | 'weekly' | 'monthly' | 'yearly',
+          notificationThreshold,
         }
       : {
           type: 'savings',
@@ -222,6 +225,24 @@ function CreateGoalModal({ open, onClose, onCreate }: { open: boolean; onClose: 
         <>
           <Input label="Monthly Limit (€)" type="number" placeholder="e.g. 400" value={limitAmount} onChange={(e) => setLimitAmount(e.target.value)} />
           <Select label="Period" value={period} onChange={setPeriod} options={PERIOD_OPTIONS} />
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 500, color: 'var(--color-muted)', marginBottom: '0.375rem' }}>
+              <span>Notify me when spending reaches</span>
+              <span style={{ color: 'var(--color-accent)', fontWeight: 700 }}>{notificationThreshold}%</span>
+            </div>
+            <input
+              type="range"
+              min={50}
+              max={95}
+              step={5}
+              value={notificationThreshold}
+              onChange={(e) => setNotificationThreshold(parseInt(e.target.value, 10))}
+              style={{ width: '100%', accentColor: 'var(--color-accent)' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--color-muted)', marginTop: '0.2rem' }}>
+              <span>50%</span><span>95%</span>
+            </div>
+          </div>
         </>
       ) : (
         <>
@@ -534,6 +555,7 @@ export default function Goals(): React.JSX.Element {
                     limitAmount={g.limitAmount}
                     period={g.period}
                     spent={spending[g.id] ?? 0}
+                    notificationThreshold={g.notificationThreshold ?? 80}
                     onDelete={deleteGoal}
                   />
                 ))}

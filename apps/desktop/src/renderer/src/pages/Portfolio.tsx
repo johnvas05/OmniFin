@@ -91,14 +91,15 @@ function ConnectWizard({ open, onClose, connect, connectWallet }: ConnectWizardP
   const [errors, setErrors]           = useState<Partial<Record<keyof WizardForm, string>>>({})
   const [loading, setLoading]         = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [requestOpen, setRequestOpen] = useState(false)
-  const [requestName, setRequestName] = useState('')
-  const [requestSent, setRequestSent] = useState(false)
+  const [requestOpen,     setRequestOpen]     = useState(false)
+  const [showRequestForm, setShowRequestForm] = useState(false)
+  const [requestName,     setRequestName]     = useState('')
+  const [requestSent,     setRequestSent]     = useState(false)
 
   function reset() {
     setStep(0); setForm(EMPTY_FORM); setErrors({})
     setLoading(false); setSubmitError(null)
-    setRequestOpen(false); setRequestName(''); setRequestSent(false)
+    setRequestOpen(false); setShowRequestForm(false); setRequestName(''); setRequestSent(false)
   }
 
   function handleClose() { reset(); onClose() }
@@ -217,14 +218,14 @@ function ConnectWizard({ open, onClose, connect, connectWallet }: ConnectWizardP
             padding: '0.75rem',
             display: 'flex',
             flexDirection: 'column',
-            gap: '0.5rem',
+            gap: '0.75rem',
           }}
         >
           {requestSent ? (
             <p style={{ color: 'var(--color-positive)', fontSize: '0.8rem' }}>
               ✓ Request submitted! We'll review it shortly.
             </p>
-          ) : (
+          ) : showRequestForm ? (
             <>
               <Input
                 label="Platform name"
@@ -236,10 +237,54 @@ function ConnectWizard({ open, onClose, connect, connectWallet }: ConnectWizardP
                 <Button size="sm" variant="primary" onClick={handleRequestPlatform} disabled={!requestName.trim()}>
                   Submit request
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setRequestOpen(false)}>
-                  Cancel
+                <Button size="sm" variant="ghost" onClick={() => setShowRequestForm(false)}>
+                  ← Back
                 </Button>
               </div>
+            </>
+          ) : (
+            <>
+              <p style={{ fontSize: '0.8rem', color: 'var(--color-text)', fontWeight: 600 }}>
+                Platform not listed? Choose an option:
+              </p>
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button
+                  onClick={() => setShowRequestForm(true)}
+                  style={{
+                    flex: 1, padding: '0.75rem', background: 'var(--color-surface)',
+                    border: '1px solid var(--color-border)', borderRadius: '0.5rem',
+                    cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+                    transition: 'border-color 0.15s',
+                  }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-accent)' }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-border)' }}
+                >
+                  <div style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>📬</div>
+                  <div style={{ fontWeight: 600, fontSize: '0.8rem', color: 'var(--color-text)' }}>Request platform</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.15rem', lineHeight: 1.4 }}>Submit a request to add your brokerage</div>
+                </button>
+                <button
+                  onClick={() => { setForm((f) => ({ ...f, type: 'crypto' })); setRequestOpen(false) }}
+                  style={{
+                    flex: 1, padding: '0.75rem', background: 'var(--color-surface)',
+                    border: '1px solid var(--color-border)', borderRadius: '0.5rem',
+                    cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+                    transition: 'border-color 0.15s',
+                  }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-accent)' }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-border)' }}
+                >
+                  <div style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>🔑</div>
+                  <div style={{ fontWeight: 600, fontSize: '0.8rem', color: 'var(--color-text)' }}>Connect wallet</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.15rem', lineHeight: 1.4 }}>Use a decentralized crypto wallet instead</div>
+                </button>
+              </div>
+              <button
+                onClick={() => setRequestOpen(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.75rem', fontFamily: 'inherit', textAlign: 'left' }}
+              >
+                ← Cancel
+              </button>
             </>
           )}
         </div>
