@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const supportTickets = mysqlTable('support_tickets', {
   id:          varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:      varchar('user_id', { length: 32 }).notNull().default(''),
   category:    mysqlEnum('category', ['general', 'bug', 'platform_request', 'billing', 'other']).notNull().default('general'),
   subject:     varchar('subject', { length: 255 }).notNull(),
   description: text('description').notNull(),

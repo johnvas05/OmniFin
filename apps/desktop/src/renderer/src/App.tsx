@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
-import MainLayout from './components/layout/MainLayout'
+import { useAuthStore } from './stores/authStore'
+import MainLayout   from './components/layout/MainLayout'
+import LoginPage    from './pages/LoginPage'
 import Dashboard    from './pages/Dashboard'
 import Accounts     from './pages/Accounts'
 import Transactions from './pages/Transactions'
@@ -13,6 +16,32 @@ import Support      from './pages/Support'
 import Export       from './pages/Export'
 
 export default function App(): React.JSX.Element {
+  const { user, isChecking, checkAuth } = useAuthStore()
+
+  useEffect(() => {
+    checkAuth()
+  }, [checkAuth])
+
+  if (isChecking) {
+    return (
+      <div style={{
+        minHeight:      '100vh',
+        display:        'flex',
+        alignItems:     'center',
+        justifyContent: 'center',
+        background:     'var(--color-bg)',
+        color:          'var(--color-text-muted)',
+        fontSize:       '0.9375rem',
+      }}>
+        Loading…
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <LoginPage />
+  }
+
   return (
     <Routes>
       <Route path="/" element={<MainLayout />}>

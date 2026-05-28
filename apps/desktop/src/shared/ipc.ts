@@ -1,4 +1,6 @@
 import type {
+  User,
+  LoginResult,
   BankAccount,
   ConnectBankInput,
   Transaction,
@@ -48,6 +50,11 @@ export type ExportResult = {
 }
 
 export type IpcAPI = {
+  // ── Auth ───────────────────────────────────────────
+  'auth:login':       (email: string, password: string) => Promise<LoginResult>
+  'auth:logout':      () => Promise<void>
+  'auth:currentUser': () => Promise<User | null>
+
   // ── Banking (UC8, UC9) ──────────────────────────────
   'bank:list':             () => Promise<BankAccount[]>
   'bank:connect':          (data: ConnectBankInput) => Promise<BankAccount>

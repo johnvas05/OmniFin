@@ -10,6 +10,9 @@ import icon from '../../resources/icon.png?asset'
 import { runMigrations, waitForDatabase } from './database'
 import { registerAllHandlers } from './ipc'
 
+// ── Auth ─────────────────────────────────────────────────────────────────────
+import { AuthService } from './services/auth'
+
 // ── DB-backed services (one per feature; all share the pool in database.ts) ──
 import { DatabaseBankingService }   from './services/banking'
 import { DatabaseCategoryService }  from './services/categories'
@@ -98,15 +101,15 @@ app.whenReady().then(async () => {
     return
   }
 
+  // ── Auth & seed ──────────────────────────────────────────────────────────────
+  const auth = new AuthService()
+  await auth.seedTestUsers()
+
   // ── Wire up services ────────────────────────────────────────────────────────
-  // Every domain (except news/agent/price-check) is DB-backed: each Database*
-  // service in services/*.ts reads and writes its own table(s) via the pool
-  // in database.ts. App actions (connect bank, create goal, add asset, …)
-  // persist; reload / restart and the data is still there.
-  const banking   = new DatabaseBankingService()
-  const portfolio = new DatabasePortfolioService()
-  const goals     = new DatabaseGoalsService()
-  const assets    = new DatabaseAssetService()
+  const banking   = new DatabaseBankingService(auth)
+  const portfolio = new DatabasePortfolioService(auth)
+  const goals     = new DatabaseGoalsService(auth)
+  const assets    = new DatabaseAssetService(auth)
 
   if (is.dev) {
     console.log('[services] banking   = DB')
@@ -119,17 +122,18 @@ app.whenReady().then(async () => {
   }
 
   registerAllHandlers({
+    auth,
     banking,
     portfolio,
-    groups:     new DatabaseGroupService(banking),
+    groups:     new DatabaseGroupService(banking, auth),
     agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
     news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
     categories: new DatabaseCategoryService(),
     goals,
-    liquidity:  new DatabaseLiquidityService(),
+    liquidity:  new DatabaseLiquidityService(auth),
     priceCheck: new MockPriceCheckService(),
     assets,
-    support:    new DatabaseSupportService(),
+    support:    new DatabaseSupportService(auth),
     export:     new ReportExportService(banking, portfolio, assets, goals),
   })
 

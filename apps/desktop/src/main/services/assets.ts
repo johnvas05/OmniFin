@@ -3,6 +3,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { nonLiquidAssets } from '../../shared/schema/asset'
 import type { NonLiquidAsset, AddAssetInput } from '../../shared/schema'
+import type { AuthService } from './auth'
 
 export interface AssetService {
   add(input: AddAssetInput): Promise<NonLiquidAsset>
@@ -27,8 +28,15 @@ function toAsset(row: AssetRow): NonLiquidAsset {
 }
 
 export class DatabaseAssetService implements AssetService {
+  constructor(private authService: AuthService) {}
+
   async list(): Promise<NonLiquidAsset[]> {
-    const rows = await db.select().from(nonLiquidAssets).orderBy(nonLiquidAssets.createdAt)
+    const userId = this.authService.requireUserId()
+    const rows = await db
+      .select()
+      .from(nonLiquidAssets)
+      .where(eq(nonLiquidAssets.userId, userId))
+      .orderBy(nonLiquidAssets.createdAt)
     return rows.map(toAsset)
   }
 
@@ -37,9 +45,11 @@ export class DatabaseAssetService implements AssetService {
   }
 
   async add(input: AddAssetInput): Promise<NonLiquidAsset> {
+    const userId = this.authService.requireUserId()
     const id = createId()
     await db.insert(nonLiquidAssets).values({
       id,
+      userId,
       name:            input.name,
       category:        input.category,
       estimatedValue:  input.estimatedValue,

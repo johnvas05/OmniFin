@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const groups = mysqlTable('groups', {
   id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:      varchar('user_id',     { length: 32 }).notNull().default(''),
   name:        varchar('name',        { length: 255 }).notNull(),
   description: varchar('description', { length: 1024 }),
   createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),

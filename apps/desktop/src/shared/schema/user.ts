@@ -3,10 +3,11 @@ import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
 export const users = mysqlTable('users', {
-  id:        varchar('id',    { length: 32 }).primaryKey().$defaultFn(() => createId()),
-  name:      varchar('name',  { length: 255 }).notNull(),
-  email:     varchar('email', { length: 255 }).notNull().unique(),
-  createdAt: timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
+  id:           varchar('id',            { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  name:         varchar('name',          { length: 255 }).notNull(),
+  email:        varchar('email',         { length: 255 }).notNull().unique(),
+  passwordHash: varchar('password_hash', { length: 255 }).notNull().default(''),
+  createdAt:    timestamp('created_at',  { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const userPreferences = mysqlTable('user_preferences', {
@@ -23,6 +24,13 @@ export const UserSchema = z.object({
   email:     z.string().email(),
   createdAt: z.date(),
 })
+
+export const LoginResultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true),  user:  UserSchema }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+])
+
+export type LoginResult = z.infer<typeof LoginResultSchema>
 
 export const UpdateUserPreferencesInput = z.object({
   theme:    z.enum(['dark', 'light']).optional(),
