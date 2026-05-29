@@ -972,12 +972,15 @@ export default function Groups(): React.JSX.Element {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>{g.name}</span>
-                    <button
+                    <span
+                      role="button"
+                      tabIndex={0}
                       onClick={(e) => { e.stopPropagation(); deleteGroup(g.id) }}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.7rem', padding: '0 0.1rem', lineHeight: 1 }}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); deleteGroup(g.id) } }}
+                      style={{ cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.7rem', padding: '0 0.1rem', lineHeight: 1 }}
                     >
                       ✕
-                    </button>
+                    </span>
                   </div>
                   {g.description && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--color-muted)', marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
