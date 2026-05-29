@@ -4,6 +4,23 @@ Exact step-by-step comparison of what is implemented vs. what the specification 
 
 ---
 
+## Auth — User Registration
+
+Not a formal UC in the spec, but required for the app to be usable by new users.
+
+| Step | Status | Notes |
+|---|---|---|
+| User opens app and sees login screen | ✅ | `LoginPage.tsx` — tab switcher between Sign In / Create Account |
+| User enters name, email, password, confirm password | ✅ | Register mode adds Name + Confirm password fields |
+| Client-side validation | ✅ | Name required, password ≥ 8 chars, passwords must match |
+| Email uniqueness check | ✅ | `AuthService.register()` queries `users` table before inserting |
+| Password hashed with bcrypt | ✅ | 10 salt rounds via `bcryptjs` |
+| User created and auto-logged in | ✅ | `currentUserId` set immediately after insert; user lands directly in app |
+
+**No gaps** — fully implemented.
+
+---
+
 ## UC1 — Group Expense Sharing
 
 **Basic flow gaps:**
@@ -119,6 +136,9 @@ The `Agent.tsx` page is a single-line placeholder. The entire use case is not im
 
 **Alt Flow 2 (credentials mismatch) gap:**
 - ~~Error shown one step late.~~ **Fixed.** The wizard now collects username + password at step 1 ("Log In"). Authentication against the mock bank happens at the final "Connect Account" press; a credential mismatch shows a clear error on that step, matching the spec's intent. The IBAN is fetched from the bank — users no longer enter it manually.
+
+**Mock bank API wiring:**
+- ~~`bank:connect` failed with "Access denied" because `mockBankApi.ts` pointed to a separate `omnifin_bank` database that did not exist.~~ **Fixed.** The mock bank API now reads from `mock_bank_accounts` and `mock_bank_transactions` tables inside the main `omnifin` database. Seed data is in `docs/seed_mock_bank.sql`. Three test accounts are available: `alice_alpha / alpha123` (Alpha Bank), `bob_nbg / nbg456` (National Bank of Greece), `charlie_piraeus / piraeus789` (Piraeus Bank).
 
 ---
 

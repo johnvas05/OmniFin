@@ -54,6 +54,7 @@ export type ExportResult = {
 export type IpcAPI = {
   // ── Auth ───────────────────────────────────────────
   'auth:login':       (email: string, password: string) => Promise<LoginResult>
+  'auth:register':    (name: string, email: string, password: string) => Promise<LoginResult>
   'auth:logout':      () => Promise<void>
   'auth:currentUser': () => Promise<User | null>
 

@@ -64,9 +64,10 @@ export interface ServiceDependencies {
 
 export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Auth ─────────────────────────────────────────────────────────────────
-  handle('auth:login',       (email, password) => deps.auth.login(email as string, password as string))
-  handle('auth:logout',      ()                => { deps.auth.logout(); return Promise.resolve() })
-  handle('auth:currentUser', ()                => deps.auth.getCurrentUser())
+  handle('auth:login',       (email, password)       => deps.auth.login(email as string, password as string))
+  handle('auth:register',    (name, email, password) => deps.auth.register(name as string, email as string, password as string))
+  handle('auth:logout',      ()                      => { deps.auth.logout(); return Promise.resolve() })
+  handle('auth:currentUser', ()                      => deps.auth.getCurrentUser())
 
   // ── Banking ──────────────────────────────────────────────────────────────
   handle('bank:list',             ()           => deps.banking.getAccounts())

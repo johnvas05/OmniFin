@@ -27,9 +27,42 @@ docker compose down -v && docker compose up -d
 ```
 Migrations re-apply automatically on next app launch.
 
+### Seeding mock bank data (first time or after volume reset)
+
+The mock external bank tables live inside the `omnifin` database (same Docker container). After starting MariaDB for the first time, run:
+
+```bash
+docker exec omnifin-mariadb mariadb -u root -p<DB_ROOT_PASSWORD> omnifin < docs/seed_mock_bank.sql
+```
+
+Or run the statements manually — they are idempotent (`INSERT IGNORE`). The three test bank accounts are:
+
+| Bank | Username | Password | Balance |
+|---|---|---|---|
+| Alpha Bank | `alice_alpha` | `alpha123` | €3,240.50 |
+| National Bank of Greece | `bob_nbg` | `nbg456` | €7,850.00 |
+| Piraeus Bank | `charlie_piraeus` | `piraeus789` | €1,625.75 |
+
 ---
 
 ## What's been built
+
+### Auth — Registration (complete)
+
+Registration was added on top of the existing login-only flow. All five layers were updated:
+
+| File | Change |
+|---|---|
+| `src/main/services/auth.ts` | Added `register(name, email, password)` — checks email uniqueness, bcrypts password (10 rounds), inserts into `users`, sets `currentUserId`, returns `LoginResult` |
+| `src/shared/ipc.ts` | Added `auth:register` channel typed as `(name, email, password) => Promise<LoginResult>` |
+| `src/main/ipc.ts` | Registered handler that delegates to `deps.auth.register(...)` |
+| `src/preload/index.ts` | Exposed `auth:register` via `contextBridge` |
+| `src/renderer/src/stores/authStore.ts` | Added `register` action — calls IPC, sets `user` on success, returns error string on failure |
+| `src/renderer/src/pages/LoginPage.tsx` | Full rewrite — tab switcher between Sign in / Create account; register mode adds Name + Confirm password fields with client-side validation (name required, ≥8 chars, passwords match) |
+
+Test accounts (`alice@test.com / alice123`, `bob@test.com / bob123`) are still seeded on first launch and shown as hints in login mode only.
+
+---
 
 ### Phases 0–3 (complete — shared foundation)
 
@@ -64,10 +97,22 @@ Migrations re-apply automatically on next app launch.
 - IBAN validation is length-only — a real implementation would verify the checksum
 - "Request a bank" goes to the mock support service — wire it to a real support backend when ready
 
+**Mock bank API (`src/main/services/mockBankApi.ts`):**
+
+The mock bank API simulates an external bank system. It connects to two tables inside the main `omnifin` database (same Docker container, same credentials):
+
+- `mock_bank_accounts` — stores `bank_name`, `username`, `password`, `iban`, `balance`, `currency`, `full_name`
+- `mock_bank_transactions` — stores `account_id` (FK), `amount`, `currency`, `merchant`, `description`, `date`
+
+`MockBankApiService.authenticate(bankName, username, password)` queries these tables and returns account + transaction data. `DatabaseBankingService.connect()` calls this and persists the result into `bank_accounts` + `transactions`.
+
+> **Note:** The database name is read from `process.env['DB_NAME']` (defaults to `omnifin`) — it no longer requires a separate `omnifin_bank` schema.
+
 **Key files:**
 - `src/renderer/src/pages/Accounts.tsx` — 4-step wizard UI
 - `src/renderer/src/components/domain/AccountCard.tsx` — account display (shows label as primary title if set)
 - `src/main/services/banking.ts` — `DatabaseBankingService.connect()` saves to MariaDB
+- `src/main/services/mockBankApi.ts` — mock external bank (queries `mock_bank_accounts` / `mock_bank_transactions`)
 - `src/shared/schema/bank.ts` — `bankAccounts` table, `ConnectBankInput` Zod schema
 
 ---

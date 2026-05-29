@@ -44,6 +44,26 @@ export class AuthService {
     return { id: row.id, name: row.name, email: row.email, createdAt: row.createdAt }
   }
 
+  async register(name: string, email: string, password: string): Promise<LoginResult> {
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email.toLowerCase())).limit(1)
+    if (existing.length > 0) return { ok: false, error: 'An account with that email already exists' }
+
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS)
+    const id = createId()
+    await db.insert(users).values({
+      id,
+      name:  name.trim(),
+      email: email.toLowerCase(),
+      passwordHash,
+    })
+
+    this.currentUserId = id
+    return {
+      ok:   true,
+      user: { id, name: name.trim(), email: email.toLowerCase(), createdAt: new Date() },
+    }
+  }
+
   async seedTestUsers(): Promise<void> {
     const existing = await db.select({ id: users.id }).from(users).limit(1)
     if (existing.length > 0) return

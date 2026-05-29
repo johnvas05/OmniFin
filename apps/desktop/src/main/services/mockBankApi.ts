@@ -25,7 +25,7 @@ const pool = mysql.createPool({
   port:     Number(process.env['DB_PORT'] ?? 3310),
   user:     process.env['DB_USER']     ?? '',
   password: process.env['DB_PASS']     ?? '',
-  database: 'omnifin_bank',
+  database: process.env['DB_NAME'] ?? 'omnifin',
   waitForConnections: true,
   connectionLimit:    4,
 })
@@ -37,7 +37,7 @@ export class MockBankApiService {
     password: string,
   ): Promise<MockBankAuthResult> {
     const [accountRows] = await pool.execute<mysql.RowDataPacket[]>(
-      'SELECT id, iban, balance, currency, full_name FROM accounts WHERE bank_name = ? AND username = ? AND password = ?',
+      'SELECT id, iban, balance, currency, full_name FROM mock_bank_accounts WHERE bank_name = ? AND username = ? AND password = ?',
       [bankName, username, password],
     )
 
@@ -48,7 +48,7 @@ export class MockBankApiService {
     const row = accountRows[0]!
 
     const [txRows] = await pool.execute<mysql.RowDataPacket[]>(
-      'SELECT amount, currency, merchant, description, date FROM transactions WHERE account_id = ? ORDER BY date DESC',
+      'SELECT amount, currency, merchant, description, date FROM mock_bank_transactions WHERE account_id = ? ORDER BY date DESC',
       [row['id']],
     )
 

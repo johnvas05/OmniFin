@@ -7,6 +7,7 @@ interface AuthState {
 
   checkAuth: () => Promise<void>
   login:     (email: string, password: string) => Promise<string | null>
+  register:  (name: string, email: string, password: string) => Promise<string | null>
   logout:    () => Promise<void>
 }
 
@@ -26,6 +27,15 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   login: async (email: string, password: string): Promise<string | null> => {
     const result = await window.api['auth:login'](email, password)
+    if (result.ok) {
+      set({ user: result.user })
+      return null
+    }
+    return result.error
+  },
+
+  register: async (name: string, email: string, password: string): Promise<string | null> => {
+    const result = await window.api['auth:register'](name, email, password)
     if (result.ok) {
       set({ user: result.user })
       return null

@@ -8,6 +8,7 @@ function ipc(channel: string) {
 const api = {
   // ── Auth ─────────────────────────────────────────────────────────────
   'auth:login':              ipc('auth:login'),
+  'auth:register':           ipc('auth:register'),
   'auth:logout':             ipc('auth:logout'),
   'auth:currentUser':        ipc('auth:currentUser'),
 
