@@ -12,6 +12,8 @@ import type {
   GroupExpense,
   GroupExpenseDetail,
   GroupMember,
+  GroupInvite,
+  GroupInviteWithGroup,
   AddExpenseInput,
   MemberBalance,
   NonLiquidAsset,
@@ -82,6 +84,12 @@ export type IpcAPI = {
   'group:getExpensesDetail': (groupId: string) => Promise<GroupExpenseDetail[]>
   'group:balances':        (groupId: string) => Promise<MemberBalance[]>
   'group:linkTransaction': (groupId: string, transactionId: string, paidById: string, splitAmong: string[]) => Promise<GroupExpense>
+  'group:createInvite':              (groupId: string, targetUserId?: string) => Promise<GroupInvite>
+  'group:listInvites':               (groupId: string) => Promise<GroupInvite[]>
+  'group:acceptInvite':              (token: string, memberName: string) => Promise<{ member: GroupMember; groupId: string }>
+  'group:revokeInvite':              (inviteId: string) => Promise<void>
+  'group:listPendingInvitesForUser': () => Promise<GroupInviteWithGroup[]>
+  'group:respondToInvite':           (inviteId: string, accept: boolean) => Promise<{ member: GroupMember; groupId: string } | null>
 
   // ── Non-Liquid Assets (UC4) ────────────────────────
   'asset:add':        (data: AddAssetInput) => Promise<NonLiquidAsset>

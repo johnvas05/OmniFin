@@ -29,6 +29,13 @@
       "when": 1748563200000,
       "tag": "0003_auth_multiuser",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1748649600000,
+      "tag": "0004_group_invites",
+      "breakpoints": true
     }
   ]
 }

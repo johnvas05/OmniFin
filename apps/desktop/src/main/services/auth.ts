@@ -55,7 +55,7 @@ export class AuthService {
 
     for (const acc of testAccounts) {
       const passwordHash = await bcrypt.hash(acc.password, SALT_ROUNDS)
-      await db.insert(users).values({
+      await db.insert(users).ignore().values({
         id: createId(),
         name: acc.name,
         email: acc.email,
