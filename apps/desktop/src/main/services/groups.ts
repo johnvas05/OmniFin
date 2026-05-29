@@ -1,13 +1,15 @@
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, or, and } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
-import { groups, groupMembers, groupExpenses, expenseSplits } from '../../shared/schema/group'
+import { groups, groupMembers, groupExpenses, expenseSplits, groupInvites } from '../../shared/schema/group'
 import type {
   Group,
   GroupMember,
   GroupExpense,
   GroupExpenseDetail,
   MemberBalance,
+  GroupInvite,
+  GroupInviteWithGroup,
   CreateGroupInput,
   AddExpenseInput,
 } from '../../shared/schema'
@@ -25,6 +27,12 @@ export interface GroupService {
   getExpensesDetail(groupId: string): Promise<GroupExpenseDetail[]>
   getBalances(groupId: string): Promise<MemberBalance[]>
   linkTransaction(groupId: string, transactionId: string, paidById: string, splitAmong: string[]): Promise<GroupExpense>
+  createInvite(groupId: string, targetUserId?: string): Promise<GroupInvite>
+  listInvites(groupId: string): Promise<GroupInvite[]>
+  acceptInvite(token: string, memberName: string): Promise<{ member: GroupMember; groupId: string }>
+  revokeInvite(inviteId: string): Promise<void>
+  listPendingInvitesForUser(): Promise<GroupInviteWithGroup[]>
+  respondToInvite(inviteId: string, accept: boolean): Promise<{ member: GroupMember; groupId: string } | null>
 }
 
 interface MemberMeta { id: string; name: string }
@@ -116,11 +124,27 @@ export class DatabaseGroupService implements GroupService {
 
   async list(): Promise<Group[]> {
     const userId = this.authService.requireUserId()
-    const rows = await db.select().from(groups).where(eq(groups.userId, userId))
-    return rows.map(toGroup)
+
+    const [owned, memberRows] = await Promise.all([
+      db.select().from(groups).where(eq(groups.userId, userId)),
+      db.select({ id: groups.id, name: groups.name, description: groups.description })
+        .from(groups)
+        .innerJoin(groupMembers, and(
+          eq(groupMembers.groupId, groups.id),
+          eq(groupMembers.userId, userId),
+        )),
+    ])
+
+    const seen = new Set(owned.map((g) => g.id))
+    const all  = [...owned]
+    for (const row of memberRows) {
+      if (!seen.has(row.id)) { all.push({ ...row, userId, createdAt: new Date() }); seen.add(row.id) }
+    }
+    return all.map(toGroup)
   }
 
   async delete(groupId: string): Promise<void> {
+    await db.delete(groupInvites).where(eq(groupInvites.groupId, groupId))
     const expRows = await db.select({ id: groupExpenses.id }).from(groupExpenses).where(eq(groupExpenses.groupId, groupId))
     if (expRows.length > 0) {
       await db.delete(expenseSplits).where(inArray(expenseSplits.expenseId, expRows.map((r) => r.id)))
@@ -316,5 +340,129 @@ export class DatabaseGroupService implements GroupService {
       splitAmong,
       transactionId,
     })
+  }
+
+  async createInvite(groupId: string, targetUserId?: string): Promise<GroupInvite> {
+    const id = createId()
+    const token = createId() + createId()
+    const createdAt = new Date()
+    await db.insert(groupInvites).values({
+      id,
+      groupId,
+      token,
+      targetUserId: targetUserId ?? null,
+      createdAt,
+    })
+    return {
+      id,
+      groupId,
+      token,
+      targetUserId: targetUserId ?? undefined,
+      status: 'pending',
+      createdAt,
+      link: `omnifin://join-group/${token}`,
+    }
+  }
+
+  async listInvites(groupId: string): Promise<GroupInvite[]> {
+    const rows = await db
+      .select()
+      .from(groupInvites)
+      .where(eq(groupInvites.groupId, groupId))
+    return rows
+      .filter((r) => r.status === 'pending')
+      .map((r) => ({
+        id:           r.id,
+        groupId:      r.groupId,
+        token:        r.token,
+        targetUserId: r.targetUserId ?? undefined,
+        status:       r.status as 'pending',
+        createdAt:    r.createdAt,
+        link:         `omnifin://join-group/${r.token}`,
+      }))
+  }
+
+  async acceptInvite(token: string, memberName: string): Promise<{ member: GroupMember; groupId: string }> {
+    const userId = this.authService.requireUserId()
+
+    const rows = await db.select().from(groupInvites).where(eq(groupInvites.token, token))
+    const invite = rows.find((r) => r.status === 'pending')
+    if (!invite) throw new Error('Invite not found or has already been used')
+
+    const name = invite.targetUserId ?? memberName
+    const memberId = createId()
+    await db.insert(groupMembers).values({ id: memberId, groupId: invite.groupId, name, userId, isDummy: false })
+    await db.update(groupInvites).set({ status: 'accepted' }).where(eq(groupInvites.id, invite.id))
+
+    return { member: { id: memberId, name, isDummy: false }, groupId: invite.groupId }
+  }
+
+  async revokeInvite(inviteId: string): Promise<void> {
+    await db.update(groupInvites).set({ status: 'revoked' }).where(eq(groupInvites.id, inviteId))
+  }
+
+  async listPendingInvitesForUser(): Promise<GroupInviteWithGroup[]> {
+    const user = await this.authService.getCurrentUser()
+    if (!user) return []
+
+    const rows = await db
+      .select({
+        id:           groupInvites.id,
+        groupId:      groupInvites.groupId,
+        token:        groupInvites.token,
+        targetUserId: groupInvites.targetUserId,
+        status:       groupInvites.status,
+        createdAt:    groupInvites.createdAt,
+        groupName:    groups.name,
+      })
+      .from(groupInvites)
+      .innerJoin(groups, eq(groupInvites.groupId, groups.id))
+      .where(
+        and(
+          eq(groupInvites.status, 'pending'),
+          or(
+            eq(groupInvites.targetUserId, user.email),
+            eq(groupInvites.targetUserId, user.name),
+          ),
+        ),
+      )
+
+    return rows.map((r) => ({
+      id:           r.id,
+      groupId:      r.groupId,
+      token:        r.token,
+      targetUserId: r.targetUserId ?? undefined,
+      status:       'pending' as const,
+      createdAt:    r.createdAt,
+      link:         `omnifin://join-group/${r.token}`,
+      groupName:    r.groupName,
+    }))
+  }
+
+  async respondToInvite(
+    inviteId: string,
+    accept: boolean,
+  ): Promise<{ member: GroupMember; groupId: string } | null> {
+    if (!accept) {
+      await db.update(groupInvites).set({ status: 'revoked' }).where(eq(groupInvites.id, inviteId))
+      return null
+    }
+
+    const userId = this.authService.requireUserId()
+    const user   = await this.authService.getCurrentUser()
+
+    const [invite] = await db
+      .select()
+      .from(groupInvites)
+      .where(and(eq(groupInvites.id, inviteId), eq(groupInvites.status, 'pending')))
+
+    if (!invite) throw new Error('Invite not found or already handled')
+
+    const name     = invite.targetUserId ?? user?.name ?? 'Member'
+    const memberId = createId()
+    await db.insert(groupMembers).values({ id: memberId, groupId: invite.groupId, name, userId, isDummy: false })
+    await db.update(groupInvites).set({ status: 'accepted' }).where(eq(groupInvites.id, invite.id))
+
+    return { member: { id: memberId, name, isDummy: false }, groupId: invite.groupId }
   }
 }
