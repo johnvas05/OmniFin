@@ -121,12 +121,12 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Step 5: ✅ After selecting a category, `step === 'ai_offer'` shows a dedicated screen offering "🤖 Try AI Assistant" and "Contact Support directly →" as two options.
 - Step 6: ✅ User chooses to contact support → proceeds to form.
 - Steps 7–8: ✅ Subject + description form.
-- Step 9 (cookie consent): ❌ No cookie consent request before submission.
-- Step 10: ✅ Form submitted via `support:submit` IPC.
+- Step 9 (cookie consent): ✅ `CookieConsentModal` shown on first submit attempt. Consent stored in `localStorage` (`omnifin.cookies.consented`) so subsequent submissions skip the dialog.
+- Step 10: ✅ Form submitted via `support:submit` IPC (only after consent is granted).
 
 **Alt Flow 1 (Fail 5 — user wants AI assistant):** ✅ "🤖 Try AI Assistant" navigates to `/agent`.
 
-**Alt Flow 2 (Fail 9 — user refuses cookies):** ❌ Entirely missing — no cookie consent step exists.
+**Alt Flow 2 (Fail 9 — user refuses cookies):** ✅ On decline, submission is blocked and an inline red notice appears with a "Review consent" link to re-open the dialog. Submit button is disabled while cookies are declined.
 
 ---
 
