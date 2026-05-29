@@ -111,18 +111,22 @@ export type IpcAPI = {
   'news:favicon':         (domain: string) => Promise<string>
 
   // ── Goals (UC5) ────────────────────────────────────
-  'goal:create':      (data: CreateGoalInput) => Promise<Goal>
-  'goal:list':        () => Promise<Goal[]>
-  'goal:delete':      (goalId: string) => Promise<void>
-  'goal:spending':    (goalId: string) => Promise<number>
-  'goal:savingsPlan': (goalId: string) => Promise<SavingsGoal | null>
+  'goal:create':       (data: CreateGoalInput) => Promise<Goal>
+  'goal:list':         () => Promise<Goal[]>
+  'goal:delete':       (goalId: string) => Promise<void>
+  'goal:spending':     (goalId: string) => Promise<number>
+  'goal:savingsPlan':  (goalId: string) => Promise<SavingsGoal | null>
+  'goal:sweepExpired': () => Promise<void>
 
   // ── Obligations (UC11) ─────────────────────────────
-  'obligation:create':  (data: CreateObligationInput) => Promise<SavingsGoal>
-  'obligation:list':    () => Promise<SavingsGoal[]>
-  'obligation:listAll': () => Promise<SavingsGoal[]>
-  'obligation:reserve': (planId: string, amount: number) => Promise<void>
-  'obligation:delete':  (planId: string) => Promise<void>
+  'obligation:create':      (data: CreateObligationInput) => Promise<SavingsGoal>
+  'obligation:list':        () => Promise<SavingsGoal[]>
+  'obligation:listAll':     () => Promise<SavingsGoal[]>
+  'obligation:reserve':     (planId: string, amount: number) => Promise<void>
+  'obligation:delete':      (planId: string) => Promise<void>
+  'obligation:update':      (planId: string, name: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean) => Promise<SavingsGoal>
+  'obligation:markPaid':    (planId: string, rescheduleToDate?: Date) => Promise<void>
+  'obligation:checkAlerts': () => Promise<void>
 
   // ── Categories (UC10) ──────────────────────────────
   'category:list':         () => Promise<Category[]>

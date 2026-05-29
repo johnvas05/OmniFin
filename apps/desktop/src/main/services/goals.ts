@@ -14,12 +14,17 @@ export interface GoalsService {
   delete(goalId: string): Promise<void>
   getSavingsPlan(goalId: string): Promise<SavingsGoal | null>
   getSpending(goalId: string): Promise<number>
+  // UC5 Alt Flow 2 – period-end sweep
+  sweepExpiredGoals(): Promise<Array<{ name: string; period: string }>>
   // UC11 – savings plan obligations (standalone, no parent goal required)
   createObligation(input: CreateObligationInput): Promise<SavingsGoal>
   listObligations(): Promise<SavingsGoal[]>
   listAllObligations(): Promise<SavingsGoal[]>
   reserveAmount(planId: string, amount: number): Promise<void>
   deleteObligation(planId: string): Promise<void>
+  updateObligation(planId: string, name: string, amount: number, startDate: Date, dueDate: Date, recurring: boolean): Promise<SavingsGoal>
+  markObligationPaid(planId: string, rescheduleToDate?: Date): Promise<void>
+  getObligationAlerts(): Promise<{ dueSoon: Array<{ name: string; daysLeft: number }>; fullyFunded: string[]; overdue: string[] }>
 }
 
 type SavingsRow = typeof savingsGoals.$inferSelect
@@ -63,6 +68,18 @@ export class DatabaseGoalsService implements GoalsService {
 
   async create(input: CreateGoalInput): Promise<Goal> {
     const userId = this.authService.requireUserId()
+    // UC5 Alt Flow 1 — duplicate name guard (case-insensitive)
+    if (input.type === 'expense') {
+      const [dup] = await db.select({ id: expenseGoals.id }).from(expenseGoals)
+        .where(and(eq(expenseGoals.userId, userId), sql`LOWER(${expenseGoals.name}) = ${input.name.toLowerCase()}`))
+        .limit(1)
+      if (dup) throw new Error(`An expense goal named "${input.name}" already exists.`)
+    } else {
+      const [dup] = await db.select({ id: savingsGoals.id }).from(savingsGoals)
+        .where(and(eq(savingsGoals.userId, userId), sql`LOWER(${savingsGoals.name}) = ${input.name.toLowerCase()}`))
+        .limit(1)
+      if (dup) throw new Error(`A savings goal named "${input.name}" already exists.`)
+    }
     const id = createId()
     if (input.type === 'savings') {
       await db.insert(savingsGoals).values({
@@ -243,5 +260,121 @@ export class DatabaseGoalsService implements GoalsService {
 
   async deleteObligation(planId: string): Promise<void> {
     await db.delete(savingsPlans).where(eq(savingsPlans.id, planId))
+  }
+
+  // ── UC5 Alt Flow 2: sweep expense goals whose period has elapsed ─────────
+
+  async sweepExpiredGoals(): Promise<Array<{ name: string; period: string }>> {
+    const userId = this.authService.requireUserId()
+    const rows = await db.select().from(expenseGoals).where(eq(expenseGoals.userId, userId))
+    const expired: Array<{ name: string; period: string }> = []
+    for (const row of rows) {
+      const pStart = periodStart(row.period)
+      const createdAt = new Date(row.createdAt as unknown as Date | string)
+      if (createdAt < pStart) {
+        expired.push({ name: row.name, period: row.period })
+        await db.delete(expenseGoals).where(eq(expenseGoals.id, row.id))
+      }
+    }
+    return expired
+  }
+
+  // ── UC11 Alt Flow 1: edit obligation ─────────────────────────────────────
+
+  async updateObligation(
+    planId: string, name: string, amount: number,
+    startDate: Date, dueDate: Date, recurring: boolean,
+  ): Promise<SavingsGoal> {
+    const months = monthsBetween(startDate, dueDate)
+    const monthlyAmount = calcMonthlyAmount(amount, months)
+    await db.update(savingsPlans)
+      .set({ name, amount, startDate, dueDate, monthlyAmount, recurring })
+      .where(eq(savingsPlans.id, planId))
+    const [row] = await db.select().from(savingsPlans).where(eq(savingsPlans.id, planId)).limit(1)
+    if (!row) throw new Error('Obligation not found')
+    return {
+      id:             row.id,
+      name:           row.name,
+      goalId:         row.goalId ?? undefined,
+      amount:         row.amount,
+      startDate:      new Date(row.startDate as unknown as Date | string),
+      dueDate:        new Date(row.dueDate as unknown as Date | string),
+      monthlyAmount:  row.monthlyAmount,
+      reservedAmount: row.reservedAmount,
+      progress:       row.progress,
+      recurring:      row.recurring,
+    }
+  }
+
+  // ── UC11 Steps 8–11: mark as paid, auto-restart recurring cycle ──────────
+
+  async markObligationPaid(planId: string, rescheduleToDate?: Date): Promise<void> {
+    const [row] = await db.select().from(savingsPlans).where(eq(savingsPlans.id, planId)).limit(1)
+    if (!row) return
+
+    if (row.recurring) {
+      const oldStart = new Date(row.startDate as unknown as Date | string)
+      const oldDue   = new Date(row.dueDate   as unknown as Date | string)
+      const periodMs = monthsBetween(oldStart, oldDue)
+
+      const newStartDate = oldDue
+      const newDueDate   = rescheduleToDate ?? new Date(
+        oldDue.getFullYear(),
+        oldDue.getMonth() + periodMs,
+        oldDue.getDate(),
+      )
+      const newMonths        = monthsBetween(newStartDate, newDueDate)
+      const newMonthlyAmount = calcMonthlyAmount(row.amount, newMonths)
+
+      await db.insert(savingsPlans).values({
+        id:             createId(),
+        userId:         row.userId,
+        name:           row.name,
+        goalId:         row.goalId,
+        amount:         row.amount,
+        startDate:      newStartDate,
+        dueDate:        newDueDate,
+        monthlyAmount:  newMonthlyAmount,
+        reservedAmount: 0,
+        progress:       0,
+        recurring:      true,
+      })
+    }
+
+    await db.delete(savingsPlans).where(eq(savingsPlans.id, planId))
+  }
+
+  // ── UC11 Steps 5–7: due-date & completion alerts ─────────────────────────
+
+  async getObligationAlerts(): Promise<{
+    dueSoon:     Array<{ name: string; daysLeft: number }>
+    fullyFunded: string[]
+    overdue:     string[]
+  }> {
+    const userId = this.authService.requireUserId()
+    const rows   = await db.select().from(savingsPlans).where(eq(savingsPlans.userId, userId))
+
+    const now    = new Date()
+    const soonMs = 7 * 24 * 60 * 60 * 1000
+
+    const dueSoon:     Array<{ name: string; daysLeft: number }> = []
+    const fullyFunded: string[] = []
+    const overdue:     string[] = []
+
+    for (const row of rows) {
+      const dueDate  = new Date(row.dueDate as unknown as Date | string)
+      const isFunded = row.reservedAmount >= row.amount
+
+      if (isFunded) {
+        fullyFunded.push(row.name)
+      } else if (dueDate < now) {
+        overdue.push(row.name)
+      } else if (dueDate.getTime() - now.getTime() <= soonMs) {
+        const daysLeft = Math.ceil((dueDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))
+        dueSoon.push({ name: row.name, daysLeft })
+      }
+    }
+
+    return { dueSoon, fullyFunded, overdue }
   }
 }

@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, Notification } from 'electron'
 
 const faviconCache = new Map<string, string>()
 
@@ -75,7 +75,18 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('bank:delete',           (accountId)  => deps.banking.delete(accountId as string))
   handle('bank:transactions',     (accountId)  => deps.banking.getTransactions(accountId as string))
   handle('bank:allTransactions',  ()           => deps.banking.getAllTransactions())
-  handle('bank:sync',             (accountId)  => deps.banking.sync(accountId as string))
+  handle('bank:sync', async (accountId) => {
+    const txs = await deps.banking.sync(accountId as string)
+    // UC10 Alt Flow 1 Step 2 — notify when transactions can't be auto-categorized
+    const uncategorized = txs.filter((t) => t.status === 'pending' && !t.categoryId).length
+    if (uncategorized > 0 && Notification.isSupported()) {
+      new Notification({
+        title: 'Transactions need categorization',
+        body:  `${uncategorized} transaction${uncategorized !== 1 ? 's' : ''} could not be automatically categorized.`,
+      }).show()
+    }
+    return txs
+  })
   handle('bank:totalBalance',     ()           => deps.banking.getTotalBalance())
 
   // ── Portfolios ────────────────────────────────────────────────────────────
@@ -131,12 +142,54 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('goal:spending',    (goalId) => deps.goals.getSpending(goalId as string))
   handle('goal:savingsPlan', (goalId) => deps.goals.getSavingsPlan(goalId as string))
 
+  // UC5 Alt Flow 2 — sweep expired expense goals, fire native notification per expired goal
+  handle('goal:sweepExpired', async () => {
+    const expired = await deps.goals.sweepExpiredGoals()
+    if (!Notification.isSupported()) return
+    for (const g of expired) {
+      new Notification({
+        title: `Budget period ended: ${g.name}`,
+        body:  `Your ${g.period} expense budget "${g.name}" has expired and been removed.`,
+      }).show()
+    }
+  })
+
   // ── Obligations (UC11) ────────────────────────────────────────────────────
   handle('obligation:create',  (data)           => deps.goals.createObligation(data))
   handle('obligation:list',    ()               => deps.goals.listObligations())
   handle('obligation:listAll', ()               => deps.goals.listAllObligations())
   handle('obligation:reserve', (planId, amount) => deps.goals.reserveAmount(planId as string, amount as number))
   handle('obligation:delete',  (planId)         => deps.goals.deleteObligation(planId as string))
+
+  handle('obligation:update', (planId, name, amount, startDate, dueDate, recurring) =>
+    deps.goals.updateObligation(
+      planId as string, name as string, amount as number,
+      new Date(startDate as string | Date), new Date(dueDate as string | Date),
+      recurring as boolean,
+    )
+  )
+
+  handle('obligation:markPaid', (planId, rescheduleToDate) =>
+    deps.goals.markObligationPaid(
+      planId as string,
+      rescheduleToDate ? new Date(rescheduleToDate as string | Date) : undefined,
+    )
+  )
+
+  // UC11 Steps 5–7 — fire native notifications for due-date alerts and completion
+  handle('obligation:checkAlerts', async () => {
+    const { dueSoon, fullyFunded, overdue } = await deps.goals.getObligationAlerts()
+    if (!Notification.isSupported()) return
+    for (const name of fullyFunded) {
+      new Notification({ title: 'Obligation Fully Funded 🎉', body: `"${name}" is fully reserved — ready to pay!` }).show()
+    }
+    for (const { name, daysLeft } of dueSoon) {
+      new Notification({ title: 'Payment Due Soon', body: `"${name}" is due in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}.` }).show()
+    }
+    for (const name of overdue) {
+      new Notification({ title: 'Missed Payment', body: `"${name}" payment is overdue. Consider rescheduling.` }).show()
+    }
+  })
 
   // ── Categories ────────────────────────────────────────────────────────────
   handle('category:list',         ()                     => deps.categories.list())

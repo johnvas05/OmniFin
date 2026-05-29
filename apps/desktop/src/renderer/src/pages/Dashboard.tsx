@@ -261,6 +261,7 @@ export default function Dashboard(): React.JSX.Element {
     allAssets,
     goals,
     newsArticles,
+    obligationReserved,
     isLoading: dashLoading,
     forecastPeriod,
     setForecastPeriod,
@@ -296,6 +297,15 @@ export default function Dashboard(): React.JSX.Element {
             <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>
               {fmt(primaryDisplay)}
             </div>
+            {obligationReserved > 0 && (
+              <div style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginTop: '0.2rem' }}>
+                Available after obligations:{' '}
+                <strong style={{ color: primaryDisplay - obligationReserved >= 0 ? 'var(--color-text)' : 'var(--color-negative)' }}>
+                  {fmt(primaryDisplay - obligationReserved)}
+                </strong>
+                <span style={{ fontSize: '0.7rem', marginLeft: '0.3rem' }}>({fmt(obligationReserved)} earmarked)</span>
+              </div>
+            )}
             {otherCurrencies.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.35rem' }}>
                 {otherCurrencies.map(([currency, amount]) => (
