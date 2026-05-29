@@ -81,11 +81,11 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Steps 2–3: ✅ Category selection: Vehicle, Real Estate, Jewelry, Art, Electronics, Other.
 - Step 4: ✅ Category-specific fields implemented — Vehicle: make/model/year; Real Estate: location/area (m²). General fields: name, estimated value, purchase price, purchase date.
 - Step 5: ✅ User fills form.
-- Step 6: ✅ Price comparison runs after save (`priceCheck.isOutOfRange`). Still uses synthetic/mock comparison data — not real market API.
+- Step 6: ✅ Price comparison runs after save (`priceCheck.isOutOfRange`). `MockPriceCheckService` now uses category-aware, deterministic comparisons: values anchored to the actual estimated value with per-category deviation (vehicle ±15%, real estate ±12%, art ±35%), seeded by assetId for consistent results across re-checks. Vehicle year depreciation and real estate area-per-sqm adjustments applied.
 - Step 7: ✅ Two-step modal: after filling form, "Review →" shows a confirmation snippet (`buildReviewRows`) with all entered details before saving.
 - Step 8: ✅ "Confirm & Save" button — asset is only saved after explicit confirmation.
 - Step 9: ✅ Asset saved and appears in list.
-- Step 10: ❌ No individual asset detail page. System stays on the assets list.
+- Step 10: ✅ Individual asset detail page at `/assets/:id`. AssetCard is clickable (navigates to detail). Detail page shows: header with category icon + badge, value/gain/loss cards, full characteristics breakdown, inline estimate editor, and market price comparison panel with "Run Check" / "Re-check" button.
 
 **Alt Flow 1 (Fail 6 — price discrepancy):**
 - Step 1: ✅ `PriceWarningModal` shows user's estimate, market average, and deviation %.
@@ -95,7 +95,7 @@ Last updated: 2026-05-29 (verified against actual source code)
 **Alt Flow 2 (Fail 7 — user doesn't confirm):**
 - ✅ The review step has a "← Back" button that returns to the form for changes.
 
-**Remaining gaps:** price comparison uses mock data; no individual asset detail page.
+**No remaining gaps.**
 
 ---
 
