@@ -97,6 +97,14 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('group:linkTransaction',    (groupId, transactionId, paidById, splitAmong) =>
     deps.groups.linkTransaction(groupId as string, transactionId as string, paidById as string, splitAmong as string[])
   )
+  handle('group:createInvite', (groupId, targetUserId) =>
+    deps.groups.createInvite(groupId as string, targetUserId as string | undefined)
+  )
+  handle('group:listInvites',  (groupId)            => deps.groups.listInvites(groupId as string))
+  handle('group:acceptInvite', (token, memberName)  => deps.groups.acceptInvite(token as string, memberName as string))
+  handle('group:revokeInvite',              (inviteId)          => deps.groups.revokeInvite(inviteId as string))
+  handle('group:listPendingInvitesForUser', ()                  => deps.groups.listPendingInvitesForUser())
+  handle('group:respondToInvite',           (inviteId, accept)  => deps.groups.respondToInvite(inviteId as string, accept as boolean))
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────────
   handle('asset:add',        (data)    => deps.assets.add(data))

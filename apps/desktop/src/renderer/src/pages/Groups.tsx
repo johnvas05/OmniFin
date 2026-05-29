@@ -7,7 +7,7 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
 import Toast from '../components/ui/Toast'
-import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance, Transaction, BankAccount } from '@shared/schema'
+import type { CreateGroupInput, AddExpenseInput, GroupExpenseDetail, MemberBalance, GroupInvite, GroupInviteWithGroup, Transaction, BankAccount } from '@shared/schema'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(n)
@@ -85,6 +85,329 @@ function AddMemberModal({
         <Button variant="primary" onClick={handleSubmit} loading={saving}>Add</Button>
       </div>
     </Modal>
+  )
+}
+
+// ── Invite Modal ──────────────────────────────────────────────────────────────
+function InviteModal({
+  open, onClose, groupId,
+}: {
+  open: boolean
+  onClose: () => void
+  groupId: string
+}) {
+  const [mode,           setMode]          = useState<'link' | 'userId'>('link')
+  const [targetUserId,   setTargetUserId]  = useState('')
+  const [lastInvite,     setLastInvite]    = useState<GroupInvite | null>(null)
+  const [pendingInvites, setPendingInvites]= useState<GroupInvite[]>([])
+  const [loading,        setLoading]       = useState(false)
+  const [copied,         setCopied]        = useState(false)
+  const [error,          setError]         = useState('')
+  const [success,        setSuccess]       = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    window.api['group:listInvites'](groupId)
+      .then(setPendingInvites)
+      .catch(console.error)
+  }, [open, groupId])
+
+  const handleGenerate = async (userId?: string) => {
+    setLoading(true); setError(''); setSuccess('')
+    try {
+      const inv = await window.api['group:createInvite'](groupId, userId)
+      setLastInvite(inv)
+      setPendingInvites((prev) => [inv, ...prev])
+      if (userId) setSuccess(`Invite created for "${userId}"`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create invite')
+    } finally { setLoading(false) }
+  }
+
+  const handleCopy = (text: string) => {
+    navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  const handleRevoke = async (inviteId: string) => {
+    try {
+      await window.api['group:revokeInvite'](inviteId)
+      setPendingInvites((prev) => prev.filter((i) => i.id !== inviteId))
+      if (lastInvite?.id === inviteId) setLastInvite(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to revoke invite')
+    }
+  }
+
+  const switchMode = (m: 'link' | 'userId') => {
+    setMode(m); setError(''); setSuccess(''); setLastInvite(null); setTargetUserId('')
+  }
+
+  const reset = () => {
+    setMode('link'); setTargetUserId(''); setLastInvite(null)
+    setPendingInvites([]); setError(''); setSuccess('')
+  }
+
+  const tabStyle = (active: boolean): React.CSSProperties => ({
+    padding: '0.5rem 1rem',
+    fontSize: '0.85rem',
+    fontWeight: active ? 600 : 400,
+    color: active ? 'var(--color-accent)' : 'var(--color-muted)',
+    background: 'none',
+    border: 'none',
+    borderBottom: `2px solid ${active ? 'var(--color-accent)' : 'transparent'}`,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    marginBottom: '-1px',
+    transition: 'color 0.15s',
+  })
+
+  return (
+    <Modal open={open} onClose={() => { reset(); onClose() }} title="Invite to Group" width={480}>
+      {/* Tabs */}
+      <div style={{ display: 'flex', borderBottom: '1px solid var(--color-border)', marginBottom: '1.25rem' }}>
+        <button style={tabStyle(mode === 'link')}   onClick={() => switchMode('link')}>🔗 Invite Link</button>
+        <button style={tabStyle(mode === 'userId')} onClick={() => switchMode('userId')}>👤 By User ID</button>
+      </div>
+
+      {mode === 'link' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)', margin: 0 }}>
+            Generate a one-time invite link and share it with whoever you want to add.
+          </p>
+          {lastInvite ? (
+            <>
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '0.5rem',
+                padding: '0.6rem 0.85rem',
+                background: 'var(--color-surface)',
+                border: '1px solid var(--color-border)',
+                borderRadius: '0.5rem',
+              }}>
+                <code style={{ flex: 1, fontSize: '0.73rem', color: 'var(--color-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {lastInvite.link}
+                </code>
+                <Button variant="ghost" size="sm" onClick={() => handleCopy(lastInvite.link)}>
+                  {copied ? '✓ Copied' : 'Copy'}
+                </Button>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => handleGenerate()} loading={loading}>
+                Generate another link
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" onClick={() => handleGenerate()} loading={loading}>
+              Generate Invite Link
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)', margin: 0 }}>
+            Enter the email or display name of the person you want to invite. They'll receive a
+            notification inside the app and can accept or decline from there.
+          </p>
+          <Input
+            label="User ID / Email"
+            placeholder="e.g. alice@example.com or Alice"
+            value={targetUserId}
+            onChange={(e) => setTargetUserId(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && targetUserId.trim() && handleGenerate(targetUserId.trim())}
+          />
+          <Button
+            variant="primary"
+            onClick={() => targetUserId.trim() && handleGenerate(targetUserId.trim())}
+            loading={loading}
+          >
+            Send Invite
+          </Button>
+          {success && (
+            <div style={{
+              padding: '0.65rem 0.85rem',
+              background: 'rgba(0,200,150,0.05)',
+              border: '1px solid rgba(0,200,150,0.25)',
+              borderRadius: '0.5rem',
+              fontSize: '0.82rem',
+              color: 'var(--color-accent)',
+            }}>
+              {success} — they'll see a notification when they open the app.
+            </div>
+          )}
+        </div>
+      )}
+
+      {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)', marginTop: '0.25rem' }}>{error}</span>}
+
+      {/* Pending invites */}
+      {pendingInvites.length > 0 && (
+        <div style={{ marginTop: '1.25rem' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--color-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+            Pending Invites ({pendingInvites.length})
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            {pendingInvites.map((inv) => (
+              <div key={inv.id} style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '0.4rem 0.65rem',
+                background: 'var(--color-surface)',
+                border: '1px solid var(--color-border)',
+                borderRadius: '0.4rem',
+                gap: '0.5rem',
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {inv.targetUserId ? (
+                    <span style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--color-text)' }}>
+                      {inv.targetUserId}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: 'var(--color-muted)' }}>
+                      {inv.token.substring(0, 20)}…
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={() => handleRevoke(inv.id)}
+                  style={{
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    fontSize: '0.75rem', color: 'var(--color-negative)',
+                    fontFamily: 'inherit', flexShrink: 0,
+                  }}
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
+        <Button variant="ghost" onClick={() => { reset(); onClose() }}>Close</Button>
+      </div>
+    </Modal>
+  )
+}
+
+// ── Accept Invite Modal ───────────────────────────────────────────────────────
+function AcceptInviteModal({
+  open, onClose, onAccept,
+}: {
+  open: boolean
+  onClose: () => void
+  onAccept: (token: string, name: string) => Promise<unknown>
+}) {
+  const [raw,   setRaw]   = useState('')
+  const [name,  setName]  = useState('')
+  const [error, setError] = useState('')
+  const [saving,setSaving]= useState(false)
+
+  const parsedToken = raw.includes('join-group/') ? raw.split('join-group/')[1]! : raw.trim()
+
+  const reset = () => { setRaw(''); setName(''); setError('') }
+
+  const handleSubmit = async () => {
+    if (!parsedToken) { setError('Enter an invite link or token'); return }
+    if (!name.trim()) { setError('Enter your name'); return }
+    setSaving(true)
+    try {
+      await onAccept(parsedToken, name.trim())
+      reset(); onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to accept invite')
+    } finally { setSaving(false) }
+  }
+
+  return (
+    <Modal open={open} onClose={() => { reset(); onClose() }} title="Join a Group" width={420}>
+      <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)', margin: '0 0 0.5rem' }}>
+        Paste an invite link or token you received to join a group.
+      </p>
+      <Input
+        label="Invite Link or Token"
+        placeholder="omnifin://join-group/… or paste token"
+        value={raw}
+        onChange={(e) => setRaw(e.target.value)}
+      />
+      <Input
+        label="Your Name"
+        placeholder="How you'll appear in the group"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+      />
+      {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
+      <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
+        <Button variant="primary" onClick={handleSubmit} loading={saving}>Join Group</Button>
+      </div>
+    </Modal>
+  )
+}
+
+// ── Pending Invites Banner ────────────────────────────────────────────────────
+function PendingInvitesBanner({
+  invites,
+  onRespond,
+}: {
+  invites: GroupInviteWithGroup[]
+  onRespond: (inviteId: string, accept: boolean) => Promise<unknown>
+}) {
+  const [responding, setResponding] = useState<string | null>(null)
+
+  if (invites.length === 0) return null
+
+  const handle = async (inviteId: string, accept: boolean) => {
+    setResponding(inviteId)
+    try { await onRespond(inviteId, accept) }
+    finally { setResponding(null) }
+  }
+
+  return (
+    <div style={{
+      padding: '0.85rem 1rem',
+      borderRadius: '0.6rem',
+      background: 'rgba(0,200,150,0.06)',
+      border: '1px solid rgba(0,200,150,0.3)',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '0.6rem',
+    }}>
+      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-accent)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        Group Invitations ({invites.length})
+      </div>
+      {invites.map((inv) => (
+        <div key={inv.id} style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+        }}>
+          <span style={{ fontSize: '0.87rem', color: 'var(--color-text)' }}>
+            You've been invited to join <strong>{inv.groupName}</strong>
+          </span>
+          <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={responding === inv.id}
+              onClick={() => handle(inv.id, true)}
+            >
+              Accept
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={responding === inv.id}
+              onClick={() => handle(inv.id, false)}
+            >
+              Decline
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -561,14 +884,16 @@ function BalanceRow({ balance }: { balance: MemberBalance }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function Groups(): React.JSX.Element {
-  const { groups, members, expenses, balances, isLoading, selectedGroupId, createGroup, addMember, removeMember, loadGroup, addExpense, linkTransaction, deleteGroup } = useGroups()
+  const { groups, members, expenses, balances, pendingInvites, isLoading, selectedGroupId, createGroup, addMember, removeMember, loadGroup, addExpense, linkTransaction, deleteGroup, acceptInvite, respondToInvite } = useGroups()
 
-  const [createGroupOpen, setCreateGroupOpen] = useState(false)
-  const [addMemberOpen,   setAddMemberOpen]   = useState(false)
-  const [addExpenseOpen,  setAddExpenseOpen]  = useState(false)
-  const [linkTxOpen,      setLinkTxOpen]      = useState(false)
-  const [loadingGroup,    setLoadingGroup]    = useState(false)
-  const [toastMsg,        setToastMsg]        = useState<string | null>(null)
+  const [createGroupOpen,  setCreateGroupOpen]  = useState(false)
+  const [addMemberOpen,    setAddMemberOpen]    = useState(false)
+  const [addExpenseOpen,   setAddExpenseOpen]   = useState(false)
+  const [linkTxOpen,       setLinkTxOpen]       = useState(false)
+  const [inviteOpen,       setInviteOpen]       = useState(false)
+  const [acceptInviteOpen, setAcceptInviteOpen] = useState(false)
+  const [loadingGroup,     setLoadingGroup]     = useState(false)
+  const [toastMsg,         setToastMsg]         = useState<string | null>(null)
 
   const selectedGroup = groups.find((g) => g.id === selectedGroupId)
 
@@ -600,8 +925,13 @@ export default function Groups(): React.JSX.Element {
             Split and track shared expenses within a group
           </p>
         </div>
-        <Button variant="primary" onClick={() => setCreateGroupOpen(true)}>+ New Group</Button>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <Button variant="ghost" onClick={() => setAcceptInviteOpen(true)}>Join via Invite</Button>
+          <Button variant="primary" onClick={() => setCreateGroupOpen(true)}>+ New Group</Button>
+        </div>
       </div>
+
+      <PendingInvitesBanner invites={pendingInvites} onRespond={respondToInvite} />
 
       <div style={{ display: 'flex', gap: '1.25rem', alignItems: 'flex-start' }}>
 
@@ -695,7 +1025,10 @@ export default function Groups(): React.JSX.Element {
                   <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-text)' }}>
                     Members ({members.length})
                   </span>
-                  <Button variant="ghost" size="sm" onClick={() => setAddMemberOpen(true)}>+ Add</Button>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <Button variant="ghost" size="sm" onClick={() => setInviteOpen(true)}>Invite</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setAddMemberOpen(true)}>+ Add</Button>
+                  </div>
                 </div>
                 {members.length === 0 ? (
                   <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)' }}>No members yet — add people to start splitting expenses.</p>
@@ -880,6 +1213,24 @@ export default function Groups(): React.JSX.Element {
           onLink={linkTransaction}
         />
       )}
+      {selectedGroupId && (
+        <InviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          groupId={selectedGroupId}
+        />
+      )}
+      <AcceptInviteModal
+        open={acceptInviteOpen}
+        onClose={() => setAcceptInviteOpen(false)}
+        onAccept={async (token, name) => {
+          const result = await acceptInvite(token, name)
+          setToastMsg(`Joined group successfully as "${result.member.name}"`)
+          if (result.groupId !== selectedGroupId) {
+            await handleSelectGroup(result.groupId)
+          }
+        }}
+      />
 
       {/* Toast notification */}
       {toastMsg && (

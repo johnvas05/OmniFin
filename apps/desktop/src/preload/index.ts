@@ -38,6 +38,12 @@ const api = {
   'group:getExpensesDetail':   ipc('group:getExpensesDetail'),
   'group:balances':            ipc('group:balances'),
   'group:linkTransaction':     ipc('group:linkTransaction'),
+  'group:createInvite':        ipc('group:createInvite'),
+  'group:listInvites':         ipc('group:listInvites'),
+  'group:acceptInvite':        ipc('group:acceptInvite'),
+  'group:revokeInvite':                ipc('group:revokeInvite'),
+  'group:listPendingInvitesForUser':   ipc('group:listPendingInvitesForUser'),
+  'group:respondToInvite':             ipc('group:respondToInvite'),
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────
   'asset:add':               ipc('asset:add'),
