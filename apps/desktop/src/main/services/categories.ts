@@ -3,6 +3,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { categories, merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { Category, AssignCategoryInput, CreateCategoryInput } from '../../shared/schema'
+import { extractMerchantKey, autoMatch } from './categoryCalc'
 
 export interface CategoryService {
   list(): Promise<Category[]>
@@ -25,7 +26,7 @@ export class DatabaseCategoryService implements CategoryService {
         .where(eq(transactions.id, input.transactionId))
         .limit(1)
       if (txRow) {
-        const key = txRow.merchant.toLowerCase().split(' ')[0] ?? txRow.merchant.toLowerCase()
+        const key = extractMerchantKey(txRow.merchant)
         await db
           .insert(merchantMappings)
           .values({ id: createId(), merchantKey: key, categoryId: input.categoryId })
@@ -55,7 +56,7 @@ export class DatabaseCategoryService implements CategoryService {
   }
 
   async bulkReassign(merchant: string, categoryId: string): Promise<number> {
-    const key = merchant.toLowerCase().split(' ')[0] ?? merchant.toLowerCase()
+    const key = extractMerchantKey(merchant)
     await db
       .insert(merchantMappings)
       .values({ id: createId(), merchantKey: key, categoryId })
@@ -71,9 +72,7 @@ export class DatabaseCategoryService implements CategoryService {
     return Number(row?.n ?? 0)
   }
 
-  // The async variant lives in `assign` / `bulkReassign` paths; the sync
-  // interface method exists for legacy callers that don't await mappings.
-  autoMatch(_merchant: string): string | null {
-    return null
+  autoMatch(merchant: string): string | null {
+    return autoMatch(merchant, new Map())
   }
 }

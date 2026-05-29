@@ -5,6 +5,7 @@ import { savingsGoals, expenseGoals, savingsPlans } from '../../shared/schema/go
 import { bankAccounts } from '../../shared/schema/bank'
 import { transactions } from '../../shared/schema/transaction'
 import type { Goal, CreateGoalInput, SavingsGoal, CreateObligationInput } from '../../shared/schema'
+import { periodStart, monthsBetween, calcMonthlyAmount, calcProgress, applyReservation } from './goalCalc'
 import type { AuthService } from './auth'
 
 export interface GoalsService {
@@ -47,19 +48,6 @@ function toExpense(row: ExpenseRow): Goal {
   }
 }
 
-function periodStart(period: 'daily' | 'weekly' | 'monthly' | 'yearly'): Date {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  if (period === 'weekly') {
-    const dow = d.getDay() || 7
-    d.setDate(d.getDate() - (dow - 1))
-  } else if (period === 'monthly') {
-    d.setDate(1)
-  } else if (period === 'yearly') {
-    d.setMonth(0, 1)
-  }
-  return d
-}
 
 export class DatabaseGoalsService implements GoalsService {
   constructor(private authService: AuthService) {}
@@ -157,15 +145,12 @@ export class DatabaseGoalsService implements GoalsService {
       .limit(1)
     if (!row) return null
 
-    const start  = new Date()
-    const due    = row.dueDate ?? new Date(start.getFullYear() + 1, start.getMonth(), start.getDate())
-    const months = Math.max(
-      1,
-      (due.getFullYear() - start.getFullYear()) * 12 + (due.getMonth() - start.getMonth()),
-    )
+    const start         = new Date()
+    const due           = row.dueDate ?? new Date(start.getFullYear() + 1, start.getMonth(), start.getDate())
+    const months        = monthsBetween(start, due)
     const remaining     = row.targetAmount - row.currentAmount
-    const monthlyAmount = Math.round((remaining / months) * 100) / 100
-    const progress      = Math.round((row.currentAmount / row.targetAmount) * 100)
+    const monthlyAmount = calcMonthlyAmount(remaining, months)
+    const progress      = calcProgress(row.currentAmount, row.targetAmount)
 
     return {
       id:             `sp-${goalId}`,
@@ -186,12 +171,8 @@ export class DatabaseGoalsService implements GoalsService {
   async createObligation(input: CreateObligationInput): Promise<SavingsGoal> {
     const userId = this.authService.requireUserId()
     const id     = createId()
-    const months = Math.max(
-      1,
-      (input.dueDate.getFullYear() - input.startDate.getFullYear()) * 12 +
-        (input.dueDate.getMonth() - input.startDate.getMonth()),
-    )
-    const monthlyAmount = Math.round((input.amount / months) * 100) / 100
+    const months        = monthsBetween(input.startDate, input.dueDate)
+    const monthlyAmount = calcMonthlyAmount(input.amount, months)
 
     await db.insert(savingsPlans).values({
       id,
@@ -252,8 +233,7 @@ export class DatabaseGoalsService implements GoalsService {
       .limit(1)
     if (!row) return
 
-    const newReserved = Math.min(row.reservedAmount + amount, row.amount)
-    const newProgress = Math.round((newReserved / row.amount) * 100)
+    const { newReserved, newProgress } = applyReservation(row.reservedAmount, amount, row.amount)
 
     await db
       .update(savingsPlans)

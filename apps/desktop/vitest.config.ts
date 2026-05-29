@@ -1,19 +1,19 @@
 import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
 
 export default defineConfig({
-  plugins: [react()],
   test: {
     globals: true,
-    environment: 'jsdom',
-    setupFiles: ['./tests/setup.ts'],
-    include: ['tests/**/*.{test,spec}.{ts,tsx}'],
+    environment: 'node',
+    include: ['tests/**/*.test.{ts,tsx}'],
+    environmentMatchGlobs: [
+      ['tests/components/**', 'jsdom'],
+    ],
   },
   resolve: {
     alias: {
-      '@shared':   resolve('src/shared'),
-      '@renderer': resolve('src/renderer/src'),
+      '@shared':   resolve(__dirname, 'src/shared'),
+      '@renderer': resolve(__dirname, 'src/renderer/src'),
     },
   },
 })

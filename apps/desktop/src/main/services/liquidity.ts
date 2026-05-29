@@ -5,6 +5,7 @@ import { transactions } from '../../shared/schema/transaction'
 import { investmentAssets, portfolios } from '../../shared/schema/portfolio'
 import { nonLiquidAssets } from '../../shared/schema/asset'
 import type { ForecastPoint } from '../../shared/schema'
+import { buildForecastPoints, calcNetWorth } from './liquidityCalc'
 import type { AuthService } from './auth'
 
 export interface LiquidityService {
@@ -44,21 +45,7 @@ export class DatabaseLiquidityService implements LiquidityService {
     }
     const avgDailyFlow = totalFlow90 / 90
 
-    const steps    = period === '1w' ? 7 : period === '1m' ? 30 : 12
-    const stepDays = period === '1y' ? 30 : 1
-
-    const now    = new Date()
-    const points: ForecastPoint[] = []
-    let balance  = currentBalance
-
-    for (let i = 0; i <= steps; i++) {
-      const date = new Date(now)
-      date.setDate(now.getDate() + i * stepDays)
-      points.push({ date, balance: Math.round(balance * 100) / 100 })
-      balance += avgDailyFlow * stepDays
-    }
-
-    return points
+    return buildForecastPoints(currentBalance, avgDailyFlow, period) as ForecastPoint[]
   }
 
   async getNetWorth(): Promise<number> {
@@ -80,10 +67,10 @@ export class DatabaseLiquidityService implements LiquidityService {
       .from(nonLiquidAssets)
       .where(eq(nonLiquidAssets.userId, userId))
 
-    return (
-      Number(bankRow?.total  ?? 0) +
-      Number(investRow?.total ?? 0) +
-      Number(assetRow?.total  ?? 0)
+    return calcNetWorth(
+      Number(bankRow?.total  ?? 0),
+      Number(investRow?.total ?? 0),
+      Number(assetRow?.total  ?? 0),
     )
   }
 }
