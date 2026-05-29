@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useAssetStore } from '../stores/assetStore'
-import type { AddAssetInput, NonLiquidAsset, PriceComparison } from '@shared/schema'
+import type { AddAssetInput, UpdateAssetInput, NonLiquidAsset, PriceComparison } from '@shared/schema'
 
 function convertDates(a: NonLiquidAsset): NonLiquidAsset {
   return {
@@ -30,11 +30,23 @@ export function useAssets() {
     return { asset: converted, priceCheck }
   }
 
+  async function getAsset(assetId: string): Promise<NonLiquidAsset | null> {
+    const a = await window.api['asset:get'](assetId)
+    return a ? convertDates(a) : null
+  }
+
+  async function updateEstimate(assetId: string, input: UpdateAssetInput): Promise<NonLiquidAsset> {
+    const updated = await window.api['asset:update'](assetId, input)
+    const converted = convertDates(updated)
+    setAssets((prev) => prev.map((a) => a.id === assetId ? converted : a))
+    return converted
+  }
+
   async function deleteAsset(assetId: string): Promise<void> {
     await window.api['asset:delete'](assetId)
     const list = await window.api['asset:list']()
     setAssets(list.map(convertDates))
   }
 
-  return { assets, isLoading, add, deleteAsset }
+  return { assets, isLoading, add, getAsset, updateEstimate, deleteAsset }
 }

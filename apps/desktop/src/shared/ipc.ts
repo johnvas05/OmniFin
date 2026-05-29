@@ -19,6 +19,7 @@ import type {
   MemberBalance,
   NonLiquidAsset,
   AddAssetInput,
+  UpdateAssetInput,
   PriceComparison,
   PriceCheckInput,
   AgentInput,
@@ -97,6 +98,8 @@ export type IpcAPI = {
   // ── Non-Liquid Assets (UC4) ────────────────────────
   'asset:add':        (data: AddAssetInput) => Promise<NonLiquidAsset>
   'asset:list':       () => Promise<NonLiquidAsset[]>
+  'asset:get':        (assetId: string) => Promise<NonLiquidAsset | null>
+  'asset:update':     (assetId: string, data: UpdateAssetInput) => Promise<NonLiquidAsset>
   'asset:delete':     (assetId: string) => Promise<void>
   'asset:priceCheck': (data: PriceCheckInput) => Promise<PriceComparison>
 

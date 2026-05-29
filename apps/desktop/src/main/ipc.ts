@@ -120,10 +120,18 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('group:respondToInvite',           (inviteId, accept)  => deps.groups.respondToInvite(inviteId as string, accept as boolean))
 
   // ── Non-Liquid Assets ─────────────────────────────────────────────────────
-  handle('asset:add',        (data)    => deps.assets.add(data))
-  handle('asset:list',       ()        => deps.assets.list())
-  handle('asset:delete',     (assetId) => deps.assets.delete(assetId as string))
-  handle('asset:priceCheck', (data)    => deps.priceCheck.check(data))
+  handle('asset:add',        (data)          => deps.assets.add(data))
+  handle('asset:list',       ()              => deps.assets.list())
+  handle('asset:get',        (assetId)       => deps.assets.get(assetId as string))
+  handle('asset:update',     (assetId, data) => {
+    const input = data as { estimatedValue: number }
+    return deps.assets.update(assetId as string, input.estimatedValue)
+  })
+  handle('asset:delete',     (assetId)       => deps.assets.delete(assetId as string))
+  handle('asset:priceCheck', async (data)    => {
+    const asset = await deps.assets.get((data as { assetId: string }).assetId)
+    return deps.priceCheck.check(data, asset)
+  })
 
   // ── AI Agent ──────────────────────────────────────────────────────────────
   handle('agent:process', (data) => deps.agent.process(data))

@@ -50,6 +50,8 @@ const api = {
   // ── Non-Liquid Assets ─────────────────────────────────────────────────
   'asset:add':               ipc('asset:add'),
   'asset:list':              ipc('asset:list'),
+  'asset:get':               ipc('asset:get'),
+  'asset:update':            ipc('asset:update'),
   'asset:delete':            ipc('asset:delete'),
   'asset:priceCheck':        ipc('asset:priceCheck'),
 

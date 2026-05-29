@@ -8,6 +8,7 @@ import Accounts     from './pages/Accounts'
 import Transactions from './pages/Transactions'
 import Portfolio    from './pages/Portfolio'
 import Assets       from './pages/Assets'
+import AssetDetail  from './pages/AssetDetail'
 import Groups       from './pages/Groups'
 import Goals        from './pages/Goals'
 import NewsFeed     from './pages/NewsFeed'
@@ -51,6 +52,7 @@ export default function App(): React.JSX.Element {
         <Route path="transactions" element={<Transactions />} />
         <Route path="portfolio"    element={<Portfolio />} />
         <Route path="assets"       element={<Assets />} />
+        <Route path="assets/:id"   element={<AssetDetail />} />
         <Route path="groups"       element={<Groups />} />
         <Route path="goals"        element={<Goals />} />
         <Route path="news"         element={<NewsFeed />} />

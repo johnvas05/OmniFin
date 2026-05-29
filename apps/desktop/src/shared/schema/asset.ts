@@ -46,7 +46,12 @@ export const PriceComparisonSchema = z.object({
   isOutOfRange:   z.boolean(),
 })
 
+export const UpdateAssetInput = z.object({
+  estimatedValue: z.number().positive(),
+})
+
 export type NonLiquidAsset = z.infer<typeof NonLiquidAssetSchema>
 export type AddAssetInput = z.infer<typeof AddAssetInput>
 export type PriceCheckInput = z.infer<typeof PriceCheckInput>
 export type PriceComparison = z.infer<typeof PriceComparisonSchema>
+export type UpdateAssetInput = z.infer<typeof UpdateAssetInput>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAssets } from '../hooks/useAssets'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -37,7 +38,7 @@ function fmt(amount: number, currency = 'EUR'): string {
 
 // ── Asset Card ─────────────────────────────────────────────────────────────
 
-function AssetCard({ asset, onDelete }: { asset: NonLiquidAsset; onDelete: (id: string) => void }) {
+function AssetCard({ asset, onDelete, onOpen }: { asset: NonLiquidAsset; onDelete: (id: string) => void; onOpen: (id: string) => void }) {
   const icon    = CATEGORY_ICONS[asset.category] ?? '📦'
   const gainLoss =
     asset.purchasePrice != null && asset.purchasePrice > 0
@@ -48,6 +49,7 @@ function AssetCard({ asset, onDelete }: { asset: NonLiquidAsset; onDelete: (id: 
 
   return (
     <div
+      onClick={() => onOpen(asset.id)}
       style={{
         background: 'var(--color-surface)',
         border: '1px solid var(--color-border)',
@@ -56,7 +58,11 @@ function AssetCard({ asset, onDelete }: { asset: NonLiquidAsset; onDelete: (id: 
         display: 'flex',
         flexDirection: 'column',
         gap: '0.75rem',
+        cursor: 'pointer',
+        transition: 'border-color 0.15s',
       }}
+      onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-accent)' }}
+      onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-border)' }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -73,7 +79,7 @@ function AssetCard({ asset, onDelete }: { asset: NonLiquidAsset; onDelete: (id: 
             </Badge>
           )}
           <button
-            onClick={() => onDelete(asset.id)}
+            onClick={(e) => { e.stopPropagation(); onDelete(asset.id) }}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', fontSize: '0.7rem', padding: '0.15rem 0.3rem', lineHeight: 1 }}
           >
             ✕
@@ -435,6 +441,7 @@ function PriceWarningModal({ open, onClose, onAdjust, comparison }: PriceWarning
 
 export default function Assets(): React.JSX.Element {
   const { assets, isLoading, add, deleteAsset } = useAssets()
+  const navigate = useNavigate()
   const [showAddForm, setShowAddForm]       = useState(false)
   const [prefillForm, setPrefillForm]       = useState<AddForm | undefined>(undefined)
   const [priceWarning, setPriceWarning]     = useState<PriceComparison | null>(null)
@@ -555,7 +562,7 @@ export default function Assets(): React.JSX.Element {
           {/* ── Asset grid ── */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
             {assets.map((a) => (
-              <AssetCard key={a.id} asset={a} onDelete={deleteAsset} />
+              <AssetCard key={a.id} asset={a} onDelete={deleteAsset} onOpen={(id) => navigate(`/assets/${id}`)} />
             ))}
           </div>
         </>
