@@ -32,7 +32,7 @@ Migrations re-apply automatically on next app launch.
 The mock external bank tables live inside the `omnifin` database (same Docker container). After starting MariaDB for the first time, run:
 
 ```bash
-docker exec omnifin-mariadb mariadb -u root -p<DB_ROOT_PASSWORD> omnifin < docs/seed_mock_bank.sql
+docker exec -i omnifin-mariadb mariadb -u root -p<DB_ROOT_PASSWORD> omnifin < apps/desktop/seeds/seed_mock_bank.sql
 ```
 
 Or run the statements manually — they are idempotent (`INSERT IGNORE`). The three test bank accounts are:

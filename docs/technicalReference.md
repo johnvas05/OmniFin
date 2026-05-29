@@ -415,24 +415,23 @@ export function registerAllHandlers(deps: ServiceDependencies) {
 
 **Preload — expose to renderer:**
 
+> ⚠️ **Current implementation note:** `contextBridge` cannot clone a `Proxy`, so the real `src/preload/index.ts` is **not** a Proxy — it is an **explicit allowlist** object mapping every channel name to `ipc(channel)`. When you add a new IPC channel you must add it in **three** places: `src/shared/ipc.ts` (type), `src/main/ipc.ts` (handler), **and** `src/preload/index.ts` (allowlist entry). The Proxy snippet below is illustrative only.
+
 ```typescript
-// src/preload/index.ts
-import { contextBridge, ipcRenderer } from 'electron';
-import type { IpcAPI } from '../shared/ipc';
+// src/preload/index.ts (actual shape)
+import { contextBridge, ipcRenderer } from 'electron'
 
-const api = new Proxy({} as { [K in keyof IpcAPI]: IpcAPI[K] }, {
-  get: (_, channel: string) =>
-    (...args: unknown[]) => ipcRenderer.invoke(channel, ...args),
-});
-
-contextBridge.exposeInMainWorld('api', api);
-
-// Type declaration for renderer
-declare global {
-  interface Window {
-    api: { [K in keyof IpcAPI]: IpcAPI[K] };
-  }
+function ipc(channel: string) {
+  return (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 }
+
+const api = {
+  'bank:list':             ipc('bank:list'),
+  'bank:checkConnections': ipc('bank:checkConnections'),
+  // …one entry per channel in IpcAPI…
+}
+
+contextBridge.exposeInMainWorld('api', api)
 ```
 
 **Renderer — usage in components:**

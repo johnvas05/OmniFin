@@ -10,6 +10,37 @@ The core application shell and all foundational infrastructure are complete. The
 
 ---
 
+## Latest Changes (session — 2026-05-29, UC8 Dashboard + infrastructure)
+
+### UC8 — Dashboard flows completed (all gaps closed)
+
+Committed as `added uc8`. The UC8 spec flows are now realized **inside the Dashboard**; drill-downs are in-dashboard modals reusing existing components.
+
+| Change | Detail |
+|---|---|
+| Connection status + Sync All | New `ConnectionBar` on the Dashboard: live connectivity summary + per-account pills + a **Sync All** button. Backed by new `bank:checkConnections` IPC. |
+| Account drill-down | Clicking an account card opens `AccountTransactionsModal` (transactions list + **Refresh** via `bank:sync` + inline categorize via the existing `CategoryPicker`/`useTransactions`). |
+| Asset drill-down | Holdings rows are clickable → `AssetDetailModal`: synthetic-but-deterministic price chart + **risk** badge + related news + **Back**. New pure helper `assetInsightCalc.buildAssetInsight` + `portfolio:assetInsight` IPC + `portfolio.getAssetById`. |
+| Auth-error / re-auth | `sync()` throws `AUTH_ERROR` for an expired session; **Sync All** opens `ReauthModal` (`bank:reauth`). `bank:expireSession` is a clearly-labelled "simulate expiry" trigger so the flow is demoable against mock data. |
+| New types/IPC | `BankConnectionStatus` (bank.ts), `AssetPricePoint`/`AssetInsight` (portfolio.ts); 4 new channels wired through `shared/ipc.ts` → `main/ipc.ts` → `preload/index.ts` (preload is an explicit allowlist, **not** a Proxy). |
+| Tests | `tests/services/assetInsight.test.ts` + `tests/services/bankingConnections.test.ts` (15 new, passing); `Dashboard.test.tsx` mock updated for the new hook contract. |
+
+**Files:** `src/main/services/{banking,portfolio,assetInsightCalc}.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/shared/ipc.ts`, `src/shared/schema/{bank,portfolio}.ts`, `src/renderer/src/hooks/{useDashboard,useTransactions,useAssets}.ts`, `src/renderer/src/pages/{Dashboard,Portfolio}.tsx`, `src/renderer/src/components/domain/{AccountTransactionsModal,AssetDetailModal,ReauthModal}.tsx`.
+
+### Bug fixes & infrastructure
+
+| Fix | Detail |
+|---|---|
+| DB migration drift repaired | Migrations 0002/0003/0004 had never applied — their `_journal.json` `when` timestamps predated 0000/0001/0005, so Drizzle's mysql2 migrator skipped them once 0005 was recorded. Applied the missing DDL idempotently (`notification_threshold`, `password_hash`, `user_id` on 8 tables, `group_invites`), recorded the migrations with correct hashes, and corrected the journal timestamps to be monotonic. |
+| Vitest config (Vitest 4) | `vitest.config.ts` used `environmentMatchGlobs`, removed in Vitest 4 → all component tests ran under `node` (`document is not defined`). Migrated to `test.projects` (node + jsdom with `tests/setup.ts`). Recovered ~38 component tests. |
+| `useAssets.ts` typecheck error | `setAssets((prev)=>…)` (functional updater) → array, matching the store's signature. `npm run typecheck` is now 0 errors. |
+| Portfolio nested-button warning | The portfolio card root was a `<button>` containing the ghost ✕ delete `<Button>` (button-in-button). Changed to `<div role="button" tabIndex>` with keyboard activation (matches `AccountCard`/`AssetCard`). |
+| Mock bank seed relocated | `seed_mock_bank.sql` moved `docs/` → `apps/desktop/seeds/`. |
+
+**Test suite note:** suite sits at **331 passed / 52 failed**. The 52 are pre-existing drift from the auth/MariaDB/service refactors (`banking.test.ts` old constructor, `groups.test.ts`, `goals.test.ts`, `agent.test.ts`, `Goals.test.tsx` stale mocks) — unrelated to UC8 and an open cleanup item.
+
+---
+
 ## Latest Changes (session — 2026-05-29)
 
 ### UC9 — Credential-based bank account connection
@@ -198,7 +229,7 @@ The core application shell and all foundational infrastructure are complete. The
 | UC5 | Expense Reduction Goals | **Complete** | MariaDB (real spending from transactions) | Create + delete + real spending progress bars |
 | UC6 | Support / Help Center | **Complete** | MariaDB (real) | Submit form + My Tickets tab with status badges |
 | UC7 | AI Agent (NER) | Functional | Real (Claude API when key set) | Complete |
-| UC8 | Financial Profile / Dashboard | **Complete** | Real banking + real forecast from transactions | Responsive layout; real liquidity forecast |
+| UC8 | Financial Profile / Dashboard | **Complete** | Real banking + real forecast; connection check, sync, asset insight, re-auth | Connection bar + Sync All; account & asset drill-down modals; categorize inline; auth-error re-auth flow |
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
 | UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
 | UC11 | Financial Obligation Planning | **Complete** | MariaDB (real) | Obligations tab: plan cards, reserve modal, create modal |

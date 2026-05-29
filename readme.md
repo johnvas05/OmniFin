@@ -273,17 +273,19 @@ docker compose up -d
 # Next `npm run dev` will re-apply migrations into the empty database.
 ```
 
-> **Volume note:** `docker-compose.yml` declares the volume as `external: true`, which means Docker Compose will not auto-create it. You must run `docker volume create desktop_omnifin-mariadb-data` once before the first `docker compose up -d` on any new machine. After a `docker compose down -v` (which deletes the volume) you also need to re-create it.
+> **Volume note:** `docker-compose.yml` declares a managed named volume (`omnifin-mariadb-data`), so Docker Compose auto-creates it on first `docker compose up -d` — no manual `docker volume create` needed. `docker compose down -v` wipes it; the next `up -d` recreates it empty and migrations re-run on app launch.
 
 ### Optional: load mock data
 
-The app boots fine against an empty DB — every `Mock*Service` in `src/main/services/` starts with empty arrays, so the dashboard, accounts, and categories all render their empty states. If you'd rather explore a populated UI, import the seed file:
+The app boots fine against an empty DB — each `Database*Service` in `src/main/services/` simply returns empty result sets, so the dashboard, accounts, and categories render their empty states. If you'd rather explore a populated UI, import the seed file:
 
 ```bash
 cd apps/desktop
 docker exec -i omnifin-mariadb \
   mariadb -u"$DB_USER" -p"$DB_PASS" "$DB_NAME" < seeds/mock-data.sql
 ```
+
+> Per-user note: rows in `seeds/mock-data.sql` are not tied to a specific account. To make them appear for a logged-in user, either connect via the in-app flows or set `user_id` on the user-owned tables to that user's id. To test the bank-connect / re-auth flows (UC9/UC8), also seed the mock external bank: `docker exec -i omnifin-mariadb mariadb -u root -p"$DB_ROOT_PASSWORD" "$DB_NAME" < seeds/seed_mock_bank.sql`.
 
 What you'll get and what you won't:
 

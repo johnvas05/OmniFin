@@ -161,20 +161,25 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 ## UC8 — Σύνοψη Οικονομικού Προφίλ (Dashboard)
 
-**Basic Flow gaps:**
-- Step 2: ❌ No bank connection status check when opening dashboard.
-- Steps 4–5: ❌ Viewing a specific account's transactions and refreshing happens on the Accounts page, not the Dashboard. UC describes this as part of the dashboard flow.
-- Step 6: ❌ No refresh button on the Dashboard.
-- Step 7: ❌ Transaction categorization is on the Transactions page, not the Dashboard.
+The UC8 flows are now realized **inside the Dashboard** (the spec treats the dashboard as the hub). Account/asset drill-downs are in-dashboard modals reusing `Modal`, `CategoryPicker`, `TransactionRow`, and the `news:feed(tags)` channel.
 
-**Alt Flow 1 (investment profile) gaps:**
-- Step 2: ❌ Data from mock brokerage (not live brokerage APIs).
-- Step 4: ❌ Asset allocation donut exists but assets are not clickable — no drill-down from Dashboard.
-- Step 5: ❌ No real-time price chart or risk display per asset.
-- Step 6: ❌ No per-asset news filtering from Dashboard.
-- Step 7: ❌ No drill-down → no "return to summary" path.
+**Basic Flow:**
+- Step 2: ✅ `ConnectionBar` shows live connectivity ("● All N connected" / "⚠ N need re-authentication"), via the new `bank:checkConnections` IPC.
+- Steps 4–5: ✅ Clicking an account card opens `AccountTransactionsModal` — that account's transactions with a **Refresh** button (`bank:sync`).
+- Step 6: ✅ **Sync All** button on the dashboard syncs every account.
+- Step 7: ✅ Categorize inline from the account modal (reuses `CategoryPicker` / `useTransactions`).
+- Step 8: ✅ Liquidity Forecast with 1w/1m/1y already present.
 
-**Alt Flow 2 (Fail 5 — Auth Error):** ❌ Entirely missing.
+**Alt Flow 1 (investment profile):**
+- Step 2: ✅ Holdings/allocation from connected portfolios (mock brokerage import — acceptable for the project).
+- Step 4: ✅ Holdings rows are clickable → open `AssetDetailModal`.
+- Step 5: ✅ Per-asset price chart (synthetic, deterministic via `assetInsightCalc.buildAssetInsight`) + **risk** badge, served by `portfolio:assetInsight`.
+- Step 6: ✅ Related news per asset (tags derived from `assetType`, fetched via `news:feed`).
+- Step 7: ✅ **← Back to summary** closes the modal back to the dashboard.
+
+**Alt Flow 2 (Fail 5 — Auth Error):** ✅ A sync against an expired session throws `AUTH_ERROR`; **Sync All** then opens `ReauthModal`. Bad credentials show an inline error; correct ones (`bank:reauth`) clear the session and resume. A clearly-labelled "simulate expiry" affordance (`bank:expireSession`) makes the flow exercisable against mock data.
+
+**No remaining gaps.**
 
 ---
 

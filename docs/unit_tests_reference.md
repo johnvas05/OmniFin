@@ -3,7 +3,13 @@
 > **Framework:** Vitest 4.1.7 · **Renderer:** @testing-library/react 16 (jsdom) · **Branch:** dev  
 > **Test root:** `apps/desktop/tests/`  
 > **Run:** `cd apps/desktop && npx vitest run`  
-> **Total:** 143 tests across 9 files — all passing
+> **Current:** 331 passed / 52 failed across 18 files.
+
+> ⚠️ **State note (2026-05-29).** The "all passing" baseline this doc originally described is stale: the auth/multi-user + MariaDB + mockBankApi refactors drifted several suites without updating them. The **52 remaining failures** are concentrated in `tests/services/{banking,groups,goals,agent}.test.ts` (old constructors / call shapes) and `tests/components/Goals.test.tsx` (stale `useGoals` mock) — an open cleanup item, unrelated to current features.
+>
+> **Config:** `vitest.config.ts` was migrated off `environmentMatchGlobs` (removed in Vitest 4) to `test.projects` — a `node` project (logic/service tests) and a `dom` project (`environment: 'jsdom'` + `setupFiles: ['tests/setup.ts']` for `tests/components/**`).
+>
+> **UC8 additions (passing):** `tests/services/assetInsight.test.ts` (pure: deterministic price series, risk-by-asset-class, change%), `tests/services/bankingConnections.test.ts` (connection status, `expireSession`/`sync` AUTH_ERROR guard, `reauth` success + bad-creds — constructed with mocked `db`/`authService`/`mockBankApi`). `tests/components/Dashboard.test.tsx` updated for the new `useDashboard` contract (`connections`/`reload`/`refreshConnections`).
 
 ---
 
