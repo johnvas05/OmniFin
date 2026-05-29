@@ -28,6 +28,7 @@ import { DatabaseSupportService }   from './services/support'
 // UC8 Forecasting — procedural; reads real balances via DatabaseBankingService.
 // UC4 Price check — procedural (synthetic comparisons).
 import { MockBankApiService }                  from './services/mockBankApi'
+import { MockBrokerageApiService }             from './services/mockBrokerageApi'
 import { AgentService, MockAgentService }      from './services/agent'
 import { MockNewsService, FinnhubNewsService } from './services/news'
 import { DatabaseLiquidityService }            from './services/liquidity'
@@ -111,9 +112,10 @@ app.whenReady().then(async () => {
   }
 
   // ── Wire up services ────────────────────────────────────────────────────────
-  const mockBankApi = new MockBankApiService()
-  const banking     = new DatabaseBankingService(auth, mockBankApi)
-  const portfolio = new DatabasePortfolioService(auth)
+  const mockBankApi      = new MockBankApiService()
+  const mockBrokerageApi = new MockBrokerageApiService()
+  const banking          = new DatabaseBankingService(auth, mockBankApi)
+  const portfolio        = new DatabasePortfolioService(auth, mockBrokerageApi)
   const goals     = new DatabaseGoalsService(auth)
   const assets    = new DatabaseAssetService(auth)
 

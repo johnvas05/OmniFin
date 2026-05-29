@@ -27,6 +27,7 @@ const api = {
   'portfolio:delete':        ipc('portfolio:delete'),
   'portfolio:assets':        ipc('portfolio:assets'),
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
+  'portfolio:lookup':        ipc('portfolio:lookup'),
 
   // ── Groups ────────────────────────────────────────────────────────────
   'group:create':              ipc('group:create'),

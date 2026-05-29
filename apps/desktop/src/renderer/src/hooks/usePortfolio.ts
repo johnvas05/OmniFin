@@ -23,10 +23,14 @@ export function usePortfolio() {
     setAssets(a)
   }
 
-  const connect = async (input: ConnectPortfolioInput): Promise<void> => {
+  const connect = async (input: ConnectPortfolioInput) => {
     const portfolio = await window.api['portfolio:connect'](input)
     addPortfolio(portfolio)
+    return portfolio
   }
+
+  const lookup = (platform: string, username: string, password: string) =>
+    window.api['portfolio:lookup'](platform, username, password)
 
   const connectWallet = async (address: string, chain: string): Promise<void> => {
     const portfolio = await window.api['portfolio:connectWallet'](address, chain)
@@ -43,5 +47,5 @@ export function usePortfolio() {
     }
   }
 
-  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet, deletePortfolio }
+  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio }
 }

@@ -47,10 +47,25 @@ export const AssetSchema = z.object({
 
 export const ConnectPortfolioInput = z.object({
   platform: z.string().min(1),
-  type:     z.enum(['brokerage', 'crypto']),
-  name:     z.string().min(1),
+  username: z.string().min(1),
+  password: z.string().min(1),
+  label:    z.string().optional(),
+})
+
+export const PortfolioLookupResult = z.object({
+  portfolioName: z.string(),
+  currency:      z.string(),
+  holdings:      z.array(z.object({
+    ticker:       z.string(),
+    name:         z.string(),
+    quantity:     z.number(),
+    currentPrice: z.number(),
+    currency:     z.string(),
+    assetType:    z.enum(['stock', 'etf', 'bond', 'crypto', 'other']),
+  })),
 })
 
 export type Portfolio = z.infer<typeof PortfolioSchema>
 export type Asset = z.infer<typeof AssetSchema>
 export type ConnectPortfolioInput = z.infer<typeof ConnectPortfolioInput>
+export type PortfolioLookupResult = z.infer<typeof PortfolioLookupResult>

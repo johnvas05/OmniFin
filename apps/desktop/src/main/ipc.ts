@@ -84,6 +84,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('portfolio:delete',        (portfolioId)    => deps.portfolio.delete(portfolioId as string))
   handle('portfolio:assets',        (portfolioId)    => deps.portfolio.getAssets(portfolioId as string))
   handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
+  handle('portfolio:lookup',        (platform, username, password) => deps.portfolio.lookup(platform as string, username as string, password as string))
 
   // ── Groups ────────────────────────────────────────────────────────────────
   handle('group:create',             (data)                              => deps.groups.create(data))

@@ -6,6 +6,7 @@ import type {
   Transaction,
   Portfolio,
   ConnectPortfolioInput,
+  PortfolioLookupResult,
   Asset,
   Group,
   CreateGroupInput,
@@ -73,6 +74,7 @@ export type IpcAPI = {
   'portfolio:delete':        (portfolioId: string) => Promise<void>
   'portfolio:assets':        (portfolioId: string) => Promise<Asset[]>
   'portfolio:connectWallet': (address: string, chain: string) => Promise<Portfolio>
+  'portfolio:lookup':        (platform: string, username: string, password: string) => Promise<PortfolioLookupResult>
 
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>

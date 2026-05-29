@@ -4,8 +4,9 @@ import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { portfolios, investmentAssets } from '../../shared/schema/portfolio'
 import { deWallets } from '../../shared/schema/wallet'
-import type { Portfolio, Asset, ConnectPortfolioInput } from '../../shared/schema'
+import type { Portfolio, Asset, ConnectPortfolioInput, PortfolioLookupResult } from '../../shared/schema'
 import type { AuthService } from './auth'
+import type { MockBrokerageApiService } from './mockBrokerageApi'
 
 export interface PortfolioService {
   list(): Promise<Portfolio[]>
@@ -13,6 +14,7 @@ export interface PortfolioService {
   delete(portfolioId: string): Promise<void>
   getAssets(portfolioId: string): Promise<Asset[]>
   connectWallet(address: string, chain: string): Promise<Portfolio>
+  lookup(platform: string, username: string, password: string): Promise<PortfolioLookupResult>
 }
 
 type PortfolioRow = typeof portfolios.$inferSelect
@@ -43,7 +45,10 @@ function toAsset(row: AssetRow): Asset {
 }
 
 export class DatabasePortfolioService implements PortfolioService {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService:     AuthService,
+    private mockBrokerageApi: MockBrokerageApiService,
+  ) {}
 
   async list(): Promise<Portfolio[]> {
     const userId = this.authService.requireUserId()
@@ -70,33 +75,89 @@ export class DatabasePortfolioService implements PortfolioService {
     await db.delete(portfolios).where(eq(portfolios.id, portfolioId))
   }
 
+  private async _insertPortfolio(
+    userId:     string,
+    name:       string,
+    platform:   string,
+    type:       'brokerage' | 'crypto',
+    totalValue: number,
+    currency:   string,
+  ): Promise<Portfolio> {
+    const id = createId()
+    await db.insert(portfolios).values({ id, userId, name, platform, type, totalValue, currency })
+    return { id, name, platform, type, totalValue, currency }
+  }
+
   async connect(input: ConnectPortfolioInput): Promise<Portfolio> {
     const userId = this.authService.requireUserId()
-    const id = createId()
-    await db.insert(portfolios).values({
-      id,
+
+    const brokerageData = await this.mockBrokerageApi.authenticate(
+      input.platform, input.username, input.password,
+    )
+
+    const totalValue = brokerageData.holdings.reduce(
+      (sum, h) => sum + h.quantity * h.currentPrice, 0,
+    )
+
+    const portfolio = await this._insertPortfolio(
       userId,
-      name:       input.name,
-      platform:   input.platform,
-      type:       input.type,
-      totalValue: 0,
-      currency:   'EUR',
-    })
-    return { id, name: input.name, platform: input.platform, type: input.type, totalValue: 0, currency: 'EUR' }
+      input.label ?? brokerageData.portfolioName,
+      input.platform,
+      'brokerage',
+      totalValue,
+      brokerageData.currency,
+    )
+
+    if (brokerageData.holdings.length > 0) {
+      await db.insert(investmentAssets).values(
+        brokerageData.holdings.map((h) => ({
+          id:           createId(),
+          portfolioId:  portfolio.id,
+          symbol:       h.ticker,
+          name:         h.name,
+          quantity:     h.quantity,
+          currentPrice: h.currentPrice,
+          currency:     h.currency,
+          assetType:    h.assetType,
+        })),
+      )
+    }
+
+    return portfolio
+  }
+
+  async lookup(platform: string, username: string, password: string): Promise<PortfolioLookupResult> {
+    const result = await this.mockBrokerageApi.authenticate(platform, username, password)
+    return {
+      portfolioName: result.portfolioName,
+      currency:      result.currency,
+      holdings:      result.holdings.map((h) => ({
+        ticker:       h.ticker,
+        name:         h.name,
+        quantity:     h.quantity,
+        currentPrice: h.currentPrice,
+        currency:     h.currency,
+        assetType:    h.assetType,
+      })),
+    }
   }
 
   async connectWallet(address: string, chain: string): Promise<Portfolio> {
     if (!isAddress(address)) {
       throw new Error(`Invalid EVM wallet address: ${address}`)
     }
+    const userId     = this.authService.requireUserId()
     const masked     = `${address.slice(0, 6)}…${address.slice(-4)}`
     const chainLabel = chain.charAt(0).toUpperCase() + chain.slice(1)
 
-    const portfolio = await this.connect({
-      name:     `${chainLabel} Wallet (${masked})`,
-      platform: 'Web3',
-      type:     'crypto',
-    })
+    const portfolio = await this._insertPortfolio(
+      userId,
+      `${chainLabel} Wallet (${masked})`,
+      'Web3',
+      'crypto',
+      0,
+      chain.toLowerCase() === 'bitcoin' ? 'BTC' : 'ETH',
+    )
 
     await db.insert(deWallets).values({
       id:          createId(),
