@@ -7,20 +7,20 @@ type Action     = 'ADD' | 'DELETE'
 type EntityType = { value: string; label: string; icon: string }
 
 const ENTITY_TYPES: EntityType[] = [
-  { value: 'transaction',    label: 'Expense',       icon: '💸' },
-  { value: 'transaction',    label: 'Income',        icon: '💰' },
-  { value: 'goal',           label: 'Goal',          icon: '🎯' },
-  { value: 'investment',     label: 'Investment',    icon: '📊' },
-  { value: 'asset',          label: 'Asset',         icon: '🏠' },
-  { value: 'group_expense',  label: 'Group Expense', icon: '👥' },
-]
-
-const ENTITY_TYPES_DELETE: EntityType[] = [
-  { value: 'transaction',   label: 'Expense',       icon: '💸' },
-  { value: 'transaction',   label: 'Income',        icon: '💰' },
+  { value: 'expense',       label: 'Expense',       icon: '💸' },
+  { value: 'income',        label: 'Income',        icon: '💰' },
   { value: 'goal',          label: 'Goal',          icon: '🎯' },
   { value: 'investment',    label: 'Investment',    icon: '📊' },
   { value: 'asset',         label: 'Asset',         icon: '🏠' },
+  { value: 'group_expense', label: 'Group Expense', icon: '👥' },
+]
+
+const ENTITY_TYPES_DELETE: EntityType[] = [
+  { value: 'expense',    label: 'Expense',    icon: '💸' },
+  { value: 'income',     label: 'Income',     icon: '💰' },
+  { value: 'goal',       label: 'Goal',       icon: '🎯' },
+  { value: 'investment', label: 'Investment', icon: '📊' },
+  { value: 'asset',      label: 'Asset',      icon: '🏠' },
 ]
 
 type Step = 'action' | 'entity' | 'input' | 'processing' | 'result'
@@ -396,14 +396,25 @@ export default function Agent(): React.JSX.Element {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {lastResponse.type === 'success' && (
               <>
-                <div style={{
-                  display: 'flex', alignItems: 'center', gap: '0.5rem',
-                  padding: '0.6rem 0.85rem', borderRadius: '0.375rem',
-                  background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)',
-                  color: 'var(--color-positive)', fontSize: '0.875rem', fontWeight: 600,
-                }}>
-                  ✓ Entry processed successfully
-                </div>
+                {(() => {
+                  const d = lastResponse.data as Record<string, unknown> | undefined
+                  const persisted = d?.['_persisted'] === true
+                  const deleted   = d?.['_deleted']   === true
+                  return (
+                    <div style={{
+                      display: 'flex', alignItems: 'center', gap: '0.5rem',
+                      padding: '0.6rem 0.85rem', borderRadius: '0.375rem',
+                      background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)',
+                      color: 'var(--color-positive)', fontSize: '0.875rem', fontWeight: 600,
+                    }}>
+                      {persisted
+                        ? '✓ Saved to your financial records'
+                        : deleted
+                        ? '✓ Entry removed from your records'
+                        : '✓ Entry processed'}
+                    </div>
+                  )
+                })()}
                 {lastResponse.data && typeof lastResponse.data === 'object' && (
                   <div style={{
                     background: 'var(--color-bg)', border: '1px solid var(--color-border)',
@@ -414,7 +425,7 @@ export default function Agent(): React.JSX.Element {
                       Extracted Data
                     </div>
                     {Object.entries(lastResponse.data as Record<string, unknown>)
-                      .filter(([, v]) => v !== null && v !== undefined)
+                      .filter(([k, v]) => v !== null && v !== undefined && !k.startsWith('_'))
                       .map(([k, v]) => (
                         <div key={k} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.2rem' }}>
                           <span style={{ fontWeight: 500, minWidth: 90, color: 'var(--color-muted)' }}>

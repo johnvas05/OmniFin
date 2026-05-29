@@ -134,7 +134,7 @@ app.whenReady().then(async () => {
     banking,
     portfolio,
     groups:     new DatabaseGroupService(banking, auth),
-    agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
+    agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey, auth) : new MockAgentService(),
     news:       new DatabaseNewsService(
                   env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
                   auth,
