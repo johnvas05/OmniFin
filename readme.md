@@ -95,13 +95,16 @@ cp .env.example .env
 # placeholders — both docker-compose and the Electron app will refuse to start
 # until you replace them. See "Environment Variables" below.
 
-# 4. Start MariaDB (Docker must be running first)
+# 4. Create the persistent volume (first time only — required before compose up)
+docker volume create desktop_omnifin-mariadb-data
+
+# 5. Start MariaDB
 docker compose up -d
 
-# 5. Install dependencies (first time, or after pulling new changes)
+# 6. Install dependencies (first time, or after pulling new changes)
 npm install
 
-# 6. Start the development server (Electron + Vite HMR)
+# 7. Start the development server (Electron + Vite HMR)
 npm run dev
 ```
 
@@ -158,10 +161,49 @@ All scripts are run from `apps/desktop/`:
 | `npm run typecheck:web` | TypeScript check — renderer only |
 | `npm test` | Run unit tests with Vitest |
 | `npm run test:coverage` | Run tests with coverage report |
+| `npx vitest run <path>` | Run a specific test file |
 | `npm run format` | Format code with Prettier |
 | `npm run build:mac` | Build a distributable macOS package (.dmg) |
 | `npm run build:win` | Build a distributable Windows package (.exe) |
 | `npm run build:linux` | Build distributable Linux packages (.AppImage, .snap, .deb) |
+
+---
+
+## Testing
+
+OmniFin has a **143-test suite** (Vitest 4 + @testing-library/react 16, jsdom environment). All tests live in `apps/desktop/tests/` and run with no external services — no DB, no Docker required.
+
+```bash
+cd apps/desktop
+
+# Run all tests once
+npm test
+
+# Watch mode (re-runs on file change)
+npx vitest
+
+# Coverage report
+npm run test:coverage
+
+# Single file
+npx vitest run tests/services/goals.test.ts
+```
+
+### Test layout
+
+| Layer | Path | What is tested |
+|-------|------|----------------|
+| **2 — Services** | `tests/services/goals.test.ts` | `DatabaseGoalsService` (27 tests) |
+| **2 — Services** | `tests/services/web3.test.ts` | `Viem3Service` (16 tests) |
+| **2 — Services** | `tests/services/agent.test.ts` | `AgentService` / `MockAgentService` (14 tests) |
+| **3 — Stores** | `tests/components/stores.test.ts` | Zustand stores (22 tests) |
+| **4 — Components** | `tests/components/Accounts.test.tsx` | Accounts page (7 tests) |
+| **4 — Components** | `tests/components/CategoryPicker.test.tsx` | CategoryPicker (13 tests) |
+| **4 — Components** | `tests/components/Dashboard.test.tsx` | Dashboard page (13 tests) |
+| **4 — Components** | `tests/components/Goals.test.tsx` | Goals page (14 tests) |
+| **4 — Components** | `tests/components/GroupBalanceCard.test.tsx` | GroupBalanceCard (17 tests) |
+
+See [`docs/unit_tests_reference.md`](docs/unit_tests_reference.md) for mock patterns, per-file breakdowns, and edge-case documentation.
 
 ---
 
@@ -179,7 +221,7 @@ OmniFin/
 │       │   ├── main/              # Electron main process
 │       │   │   ├── index.ts       # App entry point & service wiring
 │       │   │   ├── ipc.ts         # IPC handler registration
-│       │   │   ├── database.ts    # SQLite setup & migration runner
+│       │   │   ├── database.ts    # MariaDB connection, health-check retry & migration runner
 │       │   │   └── services/      # Backend services (banking, portfolio, etc.)
 │       │   ├── preload/           # Electron preload scripts
 │       │   ├── renderer/          # React frontend (Vite-powered)
@@ -195,9 +237,14 @@ OmniFin/
 │       │   └── shared/            # Shared types, schemas, IPC contract
 │       │       ├── ipc.ts         # Typed IPC channel definitions
 │       │       └── schema/        # Drizzle table definitions + Zod schemas
+│       ├── tests/                     # Vitest unit test suite (143 tests)
+│       │   ├── setup.ts               # Global bootstrap + window.api stub
+│       │   ├── services/              # Layer 2: service class tests
+│       │   └── components/            # Layer 3–4: store & component tests
+│       ├── vitest.config.ts           # Vitest config (jsdom, path aliases)
 │       ├── package.json
 │       ├── electron.vite.config.ts
-│       ├── electron-builder.yml    # Packaging config for all platforms
+│       ├── electron-builder.yml       # Packaging config for all platforms
 │       └── tsconfig.*.json
 ├── HANDOFF.md                     # Detailed implementation guide per use case
 ├── omnifin_dev_guide.md           # Step-by-step build guide
@@ -221,9 +268,12 @@ To reset to a fresh state (drops all tables and data):
 ```bash
 cd apps/desktop
 docker compose down -v
+docker volume create desktop_omnifin-mariadb-data   # re-create external volume
 docker compose up -d
 # Next `npm run dev` will re-apply migrations into the empty database.
 ```
+
+> **Volume note:** `docker-compose.yml` declares the volume as `external: true`, which means Docker Compose will not auto-create it. You must run `docker volume create desktop_omnifin-mariadb-data` once before the first `docker compose up -d` on any new machine. After a `docker compose down -v` (which deletes the volume) you also need to re-create it.
 
 ### Optional: load mock data
 
@@ -377,6 +427,7 @@ If you pulled new migrations and they didn't apply: stop the app, `docker compos
 | [`HANDOFF.md`](HANDOFF.md) | Implementation guide per use case (UC1–UC12), mock→real swap instructions |
 | [`omnifin_dev_guide.md`](omnifin_dev_guide.md) | Step-by-step build guide (phases 0–6) |
 | [`technicalReference.md`](technicalReference.md) | Full architecture reference |
+| [`docs/unit_tests_reference.md`](docs/unit_tests_reference.md) | Unit test architecture, mock patterns, per-file test breakdown |
 
 ---
 
