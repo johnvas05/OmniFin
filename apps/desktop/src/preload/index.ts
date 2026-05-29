@@ -69,6 +69,7 @@ const api = {
   'goal:delete':             ipc('goal:delete'),
   'goal:spending':           ipc('goal:spending'),
   'goal:savingsPlan':        ipc('goal:savingsPlan'),
+  'goal:sweepExpired':       ipc('goal:sweepExpired'),
 
   // ── Obligations (UC11) ────────────────────────────────────────────────
   'obligation:create':       ipc('obligation:create'),
@@ -76,6 +77,9 @@ const api = {
   'obligation:listAll':      ipc('obligation:listAll'),
   'obligation:reserve':      ipc('obligation:reserve'),
   'obligation:delete':       ipc('obligation:delete'),
+  'obligation:update':       ipc('obligation:update'),
+  'obligation:markPaid':     ipc('obligation:markPaid'),
+  'obligation:checkAlerts':  ipc('obligation:checkAlerts'),
 
   // ── Categories ────────────────────────────────────────────────────────
   'category:list':           ipc('category:list'),
