@@ -71,7 +71,18 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── Banking ──────────────────────────────────────────────────────────────
   handle('bank:list',             ()           => deps.banking.getAccounts())
-  handle('bank:connect',          (data)       => deps.banking.connect(data))
+  handle('bank:connect', async (data) => {
+    const account      = await deps.banking.connect(data)
+    const txs          = await deps.banking.getTransactions(account.id)
+    const uncategorized = txs.filter((t) => t.status === 'pending' && !t.categoryId).length
+    if (uncategorized > 0 && Notification.isSupported()) {
+      new Notification({
+        title: 'Account connected',
+        body:  `${uncategorized} transaction${uncategorized !== 1 ? 's' : ''} couldn't be auto-categorized — review them in Transactions.`,
+      }).show()
+    }
+    return account
+  })
   handle('bank:delete',           (accountId)  => deps.banking.delete(accountId as string))
   handle('bank:transactions',     (accountId)  => deps.banking.getTransactions(accountId as string))
   handle('bank:allTransactions',  ()           => deps.banking.getAllTransactions())
@@ -204,6 +215,17 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('category:assign',       (data)                 => deps.categories.assign(data))
   handle('category:create',       (data)                 => deps.categories.create(data))
   handle('category:bulkReassign', (merchant, categoryId) => deps.categories.bulkReassign(merchant as string, categoryId as string))
+
+  // UC10 Alt Flow 1 Step 2 — startup reminder for any pending uncategorized transactions
+  handle('transaction:checkUncategorized', async () => {
+    const count = await deps.banking.countUncategorized()
+    if (count > 0 && Notification.isSupported()) {
+      new Notification({
+        title: 'Transactions need categorization',
+        body:  `${count} transaction${count !== 1 ? 's' : ''} couldn't be automatically categorized. Open Transactions to review.`,
+      }).show()
+    }
+  })
 
   // ── Support ───────────────────────────────────────────────────────────────
   handle('support:submit', (data) => deps.support.submit(data))

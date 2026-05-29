@@ -132,10 +132,11 @@ export type IpcAPI = {
   'obligation:checkAlerts': () => Promise<void>
 
   // ── Categories (UC10) ──────────────────────────────
-  'category:list':         () => Promise<Category[]>
-  'category:assign':       (data: AssignCategoryInput) => Promise<void>
-  'category:create':       (data: CreateCategoryInput) => Promise<Category>
-  'category:bulkReassign': (merchant: string, categoryId: string) => Promise<number>
+  'category:list':              () => Promise<Category[]>
+  'category:assign':            (data: AssignCategoryInput) => Promise<void>
+  'category:create':            (data: CreateCategoryInput) => Promise<Category>
+  'category:bulkReassign':      (merchant: string, categoryId: string) => Promise<number>
+  'transaction:checkUncategorized': () => Promise<void>
 
   // ── Support (UC6) ──────────────────────────────────
   'support:submit': (data: SupportFormInput) => Promise<void>

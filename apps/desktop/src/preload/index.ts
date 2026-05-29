@@ -84,10 +84,11 @@ const api = {
   'obligation:checkAlerts':  ipc('obligation:checkAlerts'),
 
   // ── Categories ────────────────────────────────────────────────────────
-  'category:list':           ipc('category:list'),
-  'category:assign':         ipc('category:assign'),
-  'category:create':         ipc('category:create'),
-  'category:bulkReassign':   ipc('category:bulkReassign'),
+  'category:list':                    ipc('category:list'),
+  'category:assign':                  ipc('category:assign'),
+  'category:create':                  ipc('category:create'),
+  'category:bulkReassign':            ipc('category:bulkReassign'),
+  'transaction:checkUncategorized':   ipc('transaction:checkUncategorized'),
 
   // ── Support ───────────────────────────────────────────────────────────
   'support:submit':          ipc('support:submit'),

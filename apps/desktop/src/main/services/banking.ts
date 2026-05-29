@@ -1,4 +1,4 @@
-import { eq, sql, desc, inArray } from 'drizzle-orm'
+import { eq, sql, desc, inArray, and, isNull } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { bankAccounts } from '../../shared/schema/bank'
@@ -16,6 +16,7 @@ export interface BankingService {
   getTransactionById(id: string): Promise<Transaction | null>
   sync(accountId: string): Promise<Transaction[]>
   getTotalBalance(): Promise<number>
+  countUncategorized(): Promise<number>
 }
 
 type TxRow = typeof transactions.$inferSelect
@@ -198,5 +199,20 @@ export class DatabaseBankingService implements BankingService {
       .from(bankAccounts)
       .where(eq(bankAccounts.userId, userId))
     return rows.reduce((sum, r) => sum + r.balance, 0)
+  }
+
+  async countUncategorized(): Promise<number> {
+    const userId     = this.authService.requireUserId()
+    const accountIds = await getUserAccountIds(userId)
+    if (accountIds.length === 0) return 0
+    const [row] = await db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(transactions)
+      .where(and(
+        inArray(transactions.accountId, accountIds),
+        eq(transactions.status, 'pending'),
+        isNull(transactions.categoryId),
+      ))
+    return Number(row?.n ?? 0)
   }
 }

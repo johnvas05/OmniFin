@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './stores/authStore'
 import MainLayout   from './components/layout/MainLayout'
@@ -18,10 +18,18 @@ import Export       from './pages/Export'
 
 export default function App(): React.JSX.Element {
   const { user, isChecking, checkAuth } = useAuthStore()
+  const startupChecked = useRef(false)
 
   useEffect(() => {
     checkAuth()
   }, [checkAuth])
+
+  // UC10 Alt Flow 1 Step 2 — fire once per session after login to surface pending transactions
+  useEffect(() => {
+    if (!user || startupChecked.current) return
+    startupChecked.current = true
+    window.api['transaction:checkUncategorized']().catch(console.error)
+  }, [user])
 
   if (isChecking) {
     return (

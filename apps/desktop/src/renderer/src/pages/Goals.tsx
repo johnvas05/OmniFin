@@ -594,6 +594,90 @@ function EditObligationModal({
   )
 }
 
+// ── Mark Paid / Reschedule Modal (UC11 Alt Flow 2) ────────────────────────────
+function MarkPaidModal({
+  open, obligation, onClose, onConfirm,
+}: {
+  open:       boolean
+  obligation: SavingsGoal | null
+  onClose:    () => void
+  onConfirm:  (planId: string, rescheduleToDate?: Date) => Promise<void>
+}) {
+  const [rescheduleDate, setRescheduleDate] = useState('')
+  const [loading,        setLoading]        = useState(false)
+  const [error,          setError]          = useState('')
+
+  useEffect(() => {
+    if (!obligation) return
+    if (obligation.recurring) {
+      const oldStart = obligation.startDate instanceof Date ? obligation.startDate : new Date(obligation.startDate as unknown as string)
+      const oldDue   = obligation.dueDate   instanceof Date ? obligation.dueDate   : new Date(obligation.dueDate   as unknown as string)
+      const months   = Math.max(1, (oldDue.getFullYear() - oldStart.getFullYear()) * 12 + (oldDue.getMonth() - oldStart.getMonth()))
+      const suggested = new Date()
+      suggested.setMonth(suggested.getMonth() + months)
+      setRescheduleDate(suggested.toISOString().split('T')[0] ?? '')
+    }
+    setError('')
+  }, [obligation])
+
+  const handleConfirm = async () => {
+    if (!obligation) return
+    if (obligation.recurring && !rescheduleDate) { setError('Select a new due date for the next cycle'); return }
+    setLoading(true)
+    try {
+      await onConfirm(
+        obligation.id,
+        obligation.recurring && rescheduleDate ? new Date(rescheduleDate) : undefined,
+      )
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to mark as paid')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!obligation) return null
+
+  const dueDate     = obligation.dueDate instanceof Date ? obligation.dueDate : new Date(obligation.dueDate as unknown as string)
+  const daysOverdue = Math.floor((Date.now() - dueDate.getTime()) / (24 * 60 * 60 * 1000))
+  const shortfall   = obligation.amount - obligation.reservedAmount
+
+  return (
+    <Modal open={open} onClose={onClose} title="Missed Payment" width={420}>
+      <div style={{ padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: '0.5rem', marginBottom: '0.75rem' }}>
+        <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-negative)' }}>
+          ⚠ {obligation.name} is {daysOverdue} day{daysOverdue !== 1 ? 's' : ''} overdue
+        </div>
+        <div style={{ fontSize: '0.78rem', color: 'var(--color-muted)', marginTop: '0.25rem' }}>
+          Shortfall: <strong style={{ color: 'var(--color-negative)' }}>{fmt(shortfall)}</strong> unreserved of {fmt(obligation.amount)} total
+        </div>
+      </div>
+
+      {obligation.recurring ? (
+        <>
+          <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)', marginBottom: '0.5rem' }}>
+            Set the new due date for the next cycle. The monthly saving amount will be recalculated automatically.
+          </p>
+          <Input label="Next Due Date" type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} />
+        </>
+      ) : (
+        <p style={{ fontSize: '0.82rem', color: 'var(--color-muted)' }}>
+          Confirm marking this obligation as paid. It will be removed without full reservation.
+        </p>
+      )}
+
+      {error && <span style={{ fontSize: '0.8rem', color: 'var(--color-negative)' }}>{error}</span>}
+      <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" onClick={handleConfirm} loading={loading}>
+          {obligation.recurring ? '✓ Paid & Reschedule' : '✓ Confirm Payment'}
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 type ActiveTab = 'expense' | 'savings' | 'obligations'
 
@@ -603,7 +687,8 @@ export default function Goals(): React.JSX.Element {
   const [obligationModal, setObligationModal] = useState(false)
   const [reservePlanId,   setReservePlanId]   = useState<string | null>(null)
   const [activeTab,       setActiveTab]       = useState<ActiveTab>('expense')
-  const [editingObligation, setEditingObligation] = useState<SavingsGoal | null>(null)
+  const [editingObligation,  setEditingObligation]  = useState<SavingsGoal | null>(null)
+  const [markPaidObligation, setMarkPaidObligation] = useState<SavingsGoal | null>(null)
 
   // ── Startup checks (once per session) ────────────────────────────────────
   const startupChecked = useRef(false)
@@ -653,9 +738,22 @@ export default function Goals(): React.JSX.Element {
     loadObligations()
   }
 
-  const handleMarkPaid = async (planId: string) => {
-    await window.api['obligation:markPaid'](planId)
+  const handleMarkPaid = async (planId: string, rescheduleToDate?: Date) => {
+    await window.api['obligation:markPaid'](planId, rescheduleToDate)
     loadObligations()
+  }
+
+  const handleMarkPaidClick = (planId: string) => {
+    const ob = obligations.find((o) => o.id === planId)
+    if (!ob) return
+    const dueDate = ob.dueDate instanceof Date ? ob.dueDate : new Date(ob.dueDate as unknown as string)
+    const isPast  = dueDate < new Date()
+    const done    = ob.reservedAmount >= ob.amount
+    if (isPast && !done) {
+      setMarkPaidObligation(ob)
+    } else {
+      void handleMarkPaid(planId)
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -787,7 +885,7 @@ export default function Goals(): React.JSX.Element {
                     onReserve={(id) => setReservePlanId(id)}
                     onDelete={handleDeleteObligation}
                     onEdit={(o) => setEditingObligation(o)}
-                    onMarkPaid={handleMarkPaid}
+                    onMarkPaid={handleMarkPaidClick}
                   />
                 ))}
               </div>
@@ -818,6 +916,13 @@ export default function Goals(): React.JSX.Element {
         obligation={editingObligation}
         onClose={() => setEditingObligation(null)}
         onSave={handleEditObligation}
+      />
+
+      <MarkPaidModal
+        open={!!markPaidObligation}
+        obligation={markPaidObligation}
+        onClose={() => setMarkPaidObligation(null)}
+        onConfirm={handleMarkPaid}
       />
     </div>
   )
