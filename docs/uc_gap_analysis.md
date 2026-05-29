@@ -7,8 +7,8 @@ Exact step-by-step comparison of what is implemented vs. what the specification 
 ## UC1 — Group Expense Sharing
 
 **Basic flow gaps:**
-- Step 5: No UID/link sharing mechanism. The spec expects real users to join via a shared link — the app has no concept of multi-user groups, only local dummy members.
-- Step 9: "Shown to all group members" is impossible — there is only one local user.
+- ~~Step 5: No UID/link sharing mechanism.~~ **Fixed.** Members can now be invited via a generated link (`omnifin://join-group/{token}`) or by entering their user ID / email. Invited users see a pending-invite notification banner and can Accept or Decline. Accepted members are added to the group and the group appears in their groups list.
+- Step 9: "Shown to all group members" — now partially supported. Members who joined via invite share the same group view. True real-time sync across devices is out of scope.
 
 **Alt Flow 2 (link bank transaction) gaps:**
 - Steps 2–3: The Link Transaction modal loads ALL transactions from all accounts with no account-selection step. The spec requires: pick account → see that account's transactions.
@@ -118,7 +118,7 @@ The `Agent.tsx` page is a single-line placeholder. The entire use case is not im
 ## UC9 — Bank Account
 
 **Alt Flow 2 (credentials mismatch) gap:**
-- The error is shown at the final "Connect Account" button press (step 3 of wizard), not when IBAN is entered (step 1 of wizard). The "try again" link sends the user back to step 1, which matches the intent, but error detection happens one step late.
+- ~~Error shown one step late.~~ **Fixed.** The wizard now collects username + password at step 1 ("Log In"). Authentication against the mock bank happens at the final "Connect Account" press; a credential mismatch shows a clear error on that step, matching the spec's intent. The IBAN is fetched from the bank — users no longer enter it manually.
 
 ---
 

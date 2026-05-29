@@ -38,14 +38,10 @@ export const BankAccountSchema = z.object({
 })
 
 export const ConnectBankInput = z.object({
-  bankName:       z.string().min(1),
-  iban:           z.string().min(15).max(34).refine(
-    validateIbanChecksum,
-    { message: 'Invalid IBAN — checksum verification failed (ISO 7064 MOD-97-10)' }
-  ),
-  initialBalance: z.number().optional(),
-  currency:       z.string().default('EUR'),
-  label:          z.string().optional(),
+  bankName: z.string().min(1),
+  username: z.string().min(1),
+  password: z.string().min(1),
+  label:    z.string().optional(),
 })
 
 export type BankAccount = z.infer<typeof BankAccountSchema>

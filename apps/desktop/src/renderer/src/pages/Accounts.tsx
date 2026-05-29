@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { validateIbanChecksum } from '../../../shared/schema/bank'
 import { useAccounts } from '../hooks/useAccounts'
 import { useAccountStore } from '../stores/accountStore'
 import AccountCard from '../components/domain/AccountCard'
@@ -7,7 +6,6 @@ import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
 import Input from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
-import Select from '../components/ui/Select'
 import Spinner from '../components/ui/Spinner'
 import { useNavigate } from 'react-router-dom'
 
@@ -23,29 +21,8 @@ const KNOWN_BANKS = [
   'N26',
 ]
 
-const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF']
-
 function formatBalance(amount: number, currency: string): string {
   return new Intl.NumberFormat('el-GR', { style: 'currency', currency }).format(amount)
-}
-
-function maskIban(iban: string): string {
-  const raw = iban.replace(/\s+/g, '')
-  if (raw.length < 8) return raw
-  const country = raw.slice(0, 4)
-  const last4   = raw.slice(-4)
-  const mid     = '•'.repeat(Math.max(0, raw.length - 8))
-  return `${country} ${mid} ${last4}`.replace(/\s+/g, ' ')
-}
-
-function validateIban(iban: string): string | null {
-  const raw = iban.replace(/\s+/g, '').toUpperCase()
-  if (!raw) return 'IBAN is required'
-  if (raw.length < 15) return 'IBAN must be at least 15 characters'
-  if (raw.length > 34) return 'IBAN must be at most 34 characters'
-  if (!/^[A-Z]{2}/.test(raw)) return 'IBAN must start with a 2-letter country code'
-  if (!validateIbanChecksum(raw)) return 'Invalid IBAN — checksum failed'
-  return null
 }
 
 // ── Step indicator ─────────────────────────────────────────────────────────────
@@ -71,17 +48,15 @@ function StepDots({ current, total }: { current: number; total: number }) {
 // ── Wizard state ───────────────────────────────────────────────────────────────
 interface WizardState {
   bank:     string
-  iban:     string
-  balance:  string
-  currency: string
+  username: string
+  password: string
   label:    string
 }
 
 const EMPTY_WIZARD: WizardState = {
   bank:     '',
-  iban:     '',
-  balance:  '0',
-  currency: 'EUR',
+  username: '',
+  password: '',
   label:    '',
 }
 
@@ -103,9 +78,8 @@ export default function Accounts(): React.JSX.Element {
   const [showRequestBank, setShowRequestBank] = useState(false)
 
   // ── Wizard step (0–3) ────────────────────────────────────────────────────
-  const [step, setStep]       = useState(0)
-  const [form, setForm]       = useState<WizardState>(EMPTY_WIZARD)
-  const [ibanError, setIbanError] = useState('')
+  const [step, setStep]             = useState(0)
+  const [form, setForm]             = useState<WizardState>(EMPTY_WIZARD)
   const [connectError, setConnectError] = useState('')
   const [connecting, setConnecting] = useState(false)
 
@@ -124,7 +98,6 @@ export default function Accounts(): React.JSX.Element {
   function openWizard() {
     setForm(EMPTY_WIZARD)
     setStep(0)
-    setIbanError('')
     setConnectError('')
     setShowWizard(true)
   }
@@ -133,17 +106,16 @@ export default function Accounts(): React.JSX.Element {
     setShowWizard(false)
     setStep(0)
     setForm(EMPTY_WIZARD)
-    setIbanError('')
     setConnectError('')
   }
 
   // ── Step navigation ───────────────────────────────────────────────────────
   function goNext() {
-    if (step === 1) {
-      const err = validateIban(form.iban)
-      if (err) { setIbanError(err); return }
-      setIbanError('')
+    if (step === 1 && (!form.username.trim() || !form.password.trim())) {
+      setConnectError('Please enter your username and password.')
+      return
     }
+    setConnectError('')
     setStep((s) => s + 1)
   }
 
@@ -158,11 +130,10 @@ export default function Accounts(): React.JSX.Element {
     setConnectError('')
     try {
       await connect({
-        bankName:       form.bank,
-        iban:           form.iban.replace(/\s+/g, '').toUpperCase(),
-        initialBalance: parseFloat(form.balance) || 0,
-        currency:       form.currency,
-        label:          form.label.trim() || undefined,
+        bankName: form.bank,
+        username: form.username.trim(),
+        password: form.password,
+        label:    form.label.trim() || undefined,
       })
       closeWizard()
     } catch (err) {
@@ -186,7 +157,7 @@ export default function Accounts(): React.JSX.Element {
   }
 
   // ── Wizard steps ──────────────────────────────────────────────────────────
-  const STEP_TITLES = ['Select Bank', 'Account Details', 'Review', 'Add Label']
+  const STEP_TITLES = ['Select Bank', 'Log In', 'Review', 'Add Label']
 
   function renderStep() {
     switch (step) {
@@ -230,68 +201,59 @@ export default function Accounts(): React.JSX.Element {
           </>
         )
 
-      // ── Step 1: IBAN + balance + currency ─────────────────────────────
+      // ── Step 1: bank credentials ──────────────────────────────────────
       case 1:
         return (
           <>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', marginBottom: '1rem' }}>
-              Enter your account details for <strong style={{ color: 'var(--color-text)' }}>{form.bank}</strong>.
+              Enter your <strong style={{ color: 'var(--color-text)' }}>{form.bank}</strong> online banking credentials.
             </p>
             <Input
-              label="IBAN"
-              placeholder="GR16 0110 1250 0000 0001 2300 695"
-              value={form.iban}
-              onChange={(e) => { patch({ iban: e.target.value }); setIbanError('') }}
-              error={ibanError}
+              label="Username"
+              placeholder="Your online banking username"
+              value={form.username}
+              onChange={(e) => { patch({ username: e.target.value }); setConnectError('') }}
               autoFocus
             />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.75rem' }}>
-              <Input
-                label="Current Balance"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={form.balance}
-                onChange={(e) => patch({ balance: e.target.value })}
-              />
-              <Select
-                label="Currency"
-                value={form.currency}
-                onChange={(v) => patch({ currency: v })}
-                options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-              />
-            </div>
+            <Input
+              label="Password"
+              type="password"
+              placeholder="Your online banking password"
+              value={form.password}
+              onChange={(e) => { patch({ password: e.target.value }); setConnectError('') }}
+              onKeyDown={(e) => e.key === 'Enter' && goNext()}
+            />
             {connectError && (
-              <div style={{ marginTop: '0.75rem', padding: '0.6rem 0.75rem', background: 'rgba(239,68,68,0.08)', borderRadius: '0.375rem', fontSize: '0.8rem', color: 'var(--color-danger)', borderLeft: '3px solid var(--color-danger)' }}>
-                {connectError} <button onClick={() => { setConnectError(''); setStep(1) }} style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.8rem' }}>Try again</button>
+              <div style={{ marginTop: '0.5rem', padding: '0.6rem 0.75rem', background: 'rgba(239,68,68,0.08)', borderRadius: '0.375rem', fontSize: '0.8rem', color: 'var(--color-danger)', borderLeft: '3px solid var(--color-danger)' }}>
+                {connectError}
               </div>
             )}
             <div style={{ marginTop: '0.75rem', padding: '0.65rem 0.75rem', background: 'rgba(0,200,150,0.06)', borderRadius: '0.375rem', fontSize: '0.78rem', color: 'var(--color-muted)', borderLeft: '3px solid var(--color-accent)' }}>
-              Your credentials are stored locally and never leave this device.
+              Your credentials are verified securely and never stored on this device.
             </div>
           </>
         )
 
-      // ── Step 2: confirm mapping ────────────────────────────────────────
+      // ── Step 2: review ─────────────────────────────────────────────────
       case 2:
         return (
           <>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', marginBottom: '1rem' }}>
-              Please confirm the account details before connecting.
+              We'll connect to <strong style={{ color: 'var(--color-text)' }}>{form.bank}</strong> and import your account balance and transaction history.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
               {[
                 ['Bank',     form.bank],
-                ['IBAN',     maskIban(form.iban)],
-                ['Balance',  formatBalance(parseFloat(form.balance) || 0, form.currency)],
-                ['Currency', form.currency],
+                ['Username', form.username],
               ].map(([label, value]) => (
                 <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.6rem 0.75rem', background: 'var(--color-surface)', borderRadius: '0.375rem', border: '1px solid var(--color-border)' }}>
                   <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>{label}</span>
                   <span style={{ fontSize: '0.85rem', color: 'var(--color-text)', fontWeight: 500 }}>{value}</span>
                 </div>
               ))}
+            </div>
+            <div style={{ marginTop: '0.75rem', padding: '0.65rem 0.75rem', background: 'rgba(0,200,150,0.06)', borderRadius: '0.375rem', fontSize: '0.78rem', color: 'var(--color-muted)', borderLeft: '3px solid var(--color-accent)' }}>
+              Account details and recent transactions will be imported automatically.
             </div>
           </>
         )

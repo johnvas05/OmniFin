@@ -1,12 +1,57 @@
 # OmniFin — Project Stage
 
-> Last updated: 2026-05-27 (night)
+> Last updated: 2026-05-29
 
 ---
 
 ## Current Stage: Late Feature Development
 
 The core application shell and all foundational infrastructure are complete. The persistence layer is MariaDB (Docker), and every user-data domain — banking, transactions, categories, merchant mappings, portfolios, investment assets, savings/expense goals, savings-plan obligations, non-liquid assets, groups, support tickets — is now DB-backed. The liquidity forecast and net-worth calculation are driven by real transaction and asset data. The remaining non-DB services are news (live from Finnhub) and the agent (Anthropic-backed when an API key is set). The DB is pre-seeded with representative demo data via `seeds/mock-data.sql`.
+
+---
+
+## Latest Changes (session — 2026-05-29)
+
+### UC9 — Credential-based bank account connection
+
+| Change | Detail |
+|---|---|
+| `omnifin_bank` schema | Second MariaDB database (`omnifin_bank`) in the same container. Tables: `accounts` (bank_name, username, password, full_name, iban, balance, currency) and `transactions` (linked per account). |
+| Mock bank accounts | 3 seeded accounts: Alice / Alpha Bank (`alice_alpha` / `alpha123`), Bob / National Bank of Greece (`bob_nbg` / `nbg456`), Charlie / Piraeus Bank (`charlie_piraeus` / `piraeus789`). Each has 10 representative transactions. |
+| `MockBankApiService` | New `src/main/services/mockBankApi.ts`. `authenticate(bankName, username, password)` queries `omnifin_bank`, verifies credentials, returns account details + transaction list. Friendly error on bad credentials. |
+| `ConnectBankInput` schema | Replaced `iban / initialBalance / currency` fields with `username` and `password`. IBAN, balance, and currency are now fetched from the mock bank on connect. |
+| `DatabaseBankingService.connect()` | Calls `MockBankApiService.authenticate()`, inserts the bank account with data pulled from the mock bank, then bulk-imports all transactions (with merchant-category auto-mapping). |
+| Connect wizard — Step 1 | Replaced "IBAN + balance + currency" form with "Username + Password" form. Review step shows bank name and username; account details appear in the accounts list after connecting. |
+
+**Files changed:** `src/main/services/mockBankApi.ts` (new), `src/main/services/banking.ts`, `src/main/index.ts`, `src/shared/schema/bank.ts`, `src/renderer/src/pages/Accounts.tsx`.
+
+---
+
+### UC1 — Group invite system
+
+| Change | Detail |
+|---|---|
+| `group_invites` DB table | Migration `0004_group_invites.sql`: `id`, `group_id`, `token` (unique 48-char), `target_user_id` (nullable), `status` (pending/accepted/revoked), `created_at`. |
+| Invite by Link | Generates a one-time `omnifin://join-group/{token}` link. Shown in the Members card "Invite" modal with a Copy button. |
+| Invite by User ID | Enter the invitee's email or display name. No link is generated — the invite is stored as pending. The invitee sees a notification banner inside the app. |
+| Pending invites banner | Teal notification strip at the top of the Groups page. Shows each pending invite with group name and **Accept** / **Decline** buttons. Accepting adds the user as a member and navigates to the group. |
+| Accept via link | "Join via Invite" button in the Groups header. User pastes a link or raw token + their name → gets added to the group. |
+| Group visibility after join | `group:list` now returns groups the user created **plus** groups where they have a `groupMember` row with their `userId`. `acceptInvite` and `respondToInvite` both stamp `userId` on the new member row. |
+| Group creator auto-member | `group:create` now inserts the creator as the first `groupMember` (name from their user account, `isDummy: false`). |
+| New IPC channels (×6) | `group:createInvite`, `group:listInvites`, `group:acceptInvite`, `group:revokeInvite`, `group:listPendingInvitesForUser`, `group:respondToInvite`. |
+
+**Files changed:** `drizzle/0004_group_invites.sql`, `drizzle/meta/_journal.json`, `src/shared/schema/group.ts`, `src/main/services/groups.ts`, `src/shared/ipc.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/renderer/src/hooks/useGroups.ts`, `src/renderer/src/stores/groupStore.ts`, `src/renderer/src/pages/Groups.tsx`.
+
+---
+
+### Bug fixes & infrastructure
+
+| Fix | Detail |
+|---|---|
+| `bcryptjs` missing | Installed `bcryptjs` + `@types/bcryptjs`; `AuthService.seedTestUsers()` changed to `.ignore()` inserts to survive restarts. |
+| Duplicate IBAN error | `banking.connect()` catches MySQL errno 1062 and throws "An account with this IBAN is already connected." instead of exposing the raw query. |
+| Docker volume | `docker-compose.yml` volume declaration changed from `external: true` to managed; `docker compose up -d` now works without pre-creating the volume. |
+| Missing DB migrations | Migrations 0002/0003/0004 were applied but not recorded in `__drizzle_migrations`; manually applied missing DDL and inserted the correct hashes so the migrator no longer stalls on startup. |
 
 ---
 

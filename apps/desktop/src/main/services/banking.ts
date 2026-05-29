@@ -5,6 +5,7 @@ import { bankAccounts } from '../../shared/schema/bank'
 import { merchantMappings, transactions } from '../../shared/schema/transaction'
 import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
 import type { AuthService } from './auth'
+import type { MockBankApiService } from './mockBankApi'
 
 export interface BankingService {
   connect(input: ConnectBankInput): Promise<BankAccount>
@@ -64,7 +65,10 @@ function pseudoRandomDelta(accountId: string): number {
 }
 
 export class DatabaseBankingService implements BankingService {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService:  AuthService,
+    private mockBankApi:  MockBankApiService,
+  ) {}
 
   async getAccounts(): Promise<BankAccount[]> {
     const userId = this.authService.requireUserId()
@@ -85,15 +89,19 @@ export class DatabaseBankingService implements BankingService {
 
   async connect(input: ConnectBankInput): Promise<BankAccount> {
     const userId = this.authService.requireUserId()
+
+    // Authenticate against mock bank and fetch account + transactions
+    const bankData = await this.mockBankApi.authenticate(input.bankName, input.username, input.password)
+
     const id = createId()
     try {
       await db.insert(bankAccounts).values({
         id,
         userId,
         bankName: input.bankName,
-        iban:     input.iban,
-        balance:  input.initialBalance ?? 0,
-        currency: input.currency ?? 'EUR',
+        iban:     bankData.account.iban,
+        balance:  bankData.account.balance,
+        currency: bankData.account.currency,
         label:    input.label ?? null,
       })
     } catch (err: unknown) {
@@ -102,12 +110,37 @@ export class DatabaseBankingService implements BankingService {
       }
       throw err
     }
+
+    // Bulk-import transactions from the bank
+    if (bankData.transactions.length > 0) {
+      const catRows = await db.select().from(merchantMappings)
+      const catMap  = new Map(catRows.map((m) => [m.merchantKey, m.categoryId]))
+
+      await db.insert(transactions).values(
+        bankData.transactions.map((tx) => {
+          const key        = tx.merchant.toLowerCase().split(' ')[0] ?? ''
+          const categoryId = catMap.get(key) ?? null
+          return {
+            id:          createId(),
+            accountId:   id,
+            amount:      tx.amount,
+            currency:    tx.currency,
+            merchant:    tx.merchant,
+            description: tx.description || null,
+            categoryId,
+            status:      (categoryId ? 'categorized' : 'pending') as 'pending' | 'categorized',
+            date:        tx.date,
+            createdAt:   new Date(),
+          }
+        }),
+      )
+    }
     return {
       id,
       bankName: input.bankName,
-      iban:     input.iban,
-      balance:  input.initialBalance ?? 0,
-      currency: input.currency ?? 'EUR',
+      iban:     bankData.account.iban,
+      balance:  bankData.account.balance,
+      currency: bankData.account.currency,
       label:    input.label,
     }
   }
