@@ -3,7 +3,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { bankAccounts } from '../../shared/schema/bank'
 import { merchantMappings, transactions } from '../../shared/schema/transaction'
-import type { BankAccount, ConnectBankInput, Transaction } from '../../shared/schema'
+import type { BankAccount, BankConnectionStatus, ConnectBankInput, Transaction } from '../../shared/schema'
 import type { AuthService } from './auth'
 import type { MockBankApiService } from './mockBankApi'
 
@@ -17,6 +17,9 @@ export interface BankingService {
   sync(accountId: string): Promise<Transaction[]>
   getTotalBalance(): Promise<number>
   countUncategorized(): Promise<number>
+  checkConnections(): Promise<BankConnectionStatus[]>
+  reauth(accountId: string, username: string, password: string): Promise<BankAccount>
+  expireSession(accountId: string): Promise<void>
 }
 
 type TxRow = typeof transactions.$inferSelect
@@ -66,6 +69,10 @@ function pseudoRandomDelta(accountId: string): number {
 }
 
 export class DatabaseBankingService implements BankingService {
+  // In-memory set of accounts whose bank session has "expired" (UC8 alt-flow 2).
+  // Resets on app restart — a stand-in for a real open-banking session store.
+  private expiredSessions = new Set<string>()
+
   constructor(
     private authService:  AuthService,
     private mockBankApi:  MockBankApiService,
@@ -185,11 +192,60 @@ export class DatabaseBankingService implements BankingService {
   }
 
   async sync(accountId: string): Promise<Transaction[]> {
+    // Alt-flow 2 (Fail 5): a bank session can expire; syncing then fails with an
+    // auth error until the user re-authenticates. The renderer keys off this prefix.
+    if (this.expiredSessions.has(accountId)) {
+      throw new Error('AUTH_ERROR: session expired — please re-authenticate with your bank.')
+    }
     await db
       .update(bankAccounts)
       .set({ balance: sql`balance + ${pseudoRandomDelta(accountId)}` })
       .where(eq(bankAccounts.id, accountId))
     return this.getTransactions(accountId)
+  }
+
+  async checkConnections(): Promise<BankConnectionStatus[]> {
+    const accounts = await this.getAccounts()
+    return accounts.map((a) => ({
+      accountId: a.id,
+      bankName:  a.bankName,
+      label:     a.label,
+      status:    this.expiredSessions.has(a.id) ? 'auth_error' : 'connected',
+    }))
+  }
+
+  // Simulation trigger: marks an account's session as expired so the auth-error
+  // alternative flow can be exercised on demand (mock data never expires on its own).
+  async expireSession(accountId: string): Promise<void> {
+    const userId = this.authService.requireUserId()
+    const [row] = await db
+      .select({ id: bankAccounts.id })
+      .from(bankAccounts)
+      .where(and(eq(bankAccounts.id, accountId), eq(bankAccounts.userId, userId)))
+    if (!row) throw new Error('Account not found.')
+    this.expiredSessions.add(accountId)
+  }
+
+  async reauth(accountId: string, username: string, password: string): Promise<BankAccount> {
+    const userId = this.authService.requireUserId()
+    const [row] = await db
+      .select()
+      .from(bankAccounts)
+      .where(and(eq(bankAccounts.id, accountId), eq(bankAccounts.userId, userId)))
+    if (!row) throw new Error('Account not found.')
+
+    // Re-validate credentials against the (mock) bank; throws on bad credentials.
+    await this.mockBankApi.authenticate(row.bankName, username, password)
+    this.expiredSessions.delete(accountId)
+
+    return {
+      id:       row.id,
+      bankName: row.bankName,
+      iban:     row.iban,
+      balance:  row.balance,
+      currency: row.currency,
+      label:    row.label ?? undefined,
+    }
   }
 
   async getTotalBalance(): Promise<number> {

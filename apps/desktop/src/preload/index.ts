@@ -20,6 +20,9 @@ const api = {
   'bank:allTransactions':    ipc('bank:allTransactions'),
   'bank:sync':               ipc('bank:sync'),
   'bank:totalBalance':       ipc('bank:totalBalance'),
+  'bank:checkConnections':   ipc('bank:checkConnections'),
+  'bank:reauth':             ipc('bank:reauth'),
+  'bank:expireSession':      ipc('bank:expireSession'),
 
   // ── Portfolios ────────────────────────────────────────────────────────
   'portfolio:list':          ipc('portfolio:list'),
@@ -28,6 +31,7 @@ const api = {
   'portfolio:assets':        ipc('portfolio:assets'),
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
   'portfolio:lookup':        ipc('portfolio:lookup'),
+  'portfolio:assetInsight':  ipc('portfolio:assetInsight'),
 
   // ── Groups ────────────────────────────────────────────────────────────
   'group:create':              ipc('group:create'),

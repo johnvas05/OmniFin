@@ -46,3 +46,11 @@ export const ConnectBankInput = z.object({
 
 export type BankAccount = z.infer<typeof BankAccountSchema>
 export type ConnectBankInput = z.infer<typeof ConnectBankInput>
+
+// ── Connection health (UC8 — dashboard connectivity check / auth-error flow) ──
+export type BankConnectionStatus = {
+  accountId: string
+  bankName:  string
+  label?:    string
+  status:    'connected' | 'auth_error'
+}

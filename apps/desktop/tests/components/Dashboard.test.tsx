@@ -48,15 +48,19 @@ const NEWS = [
 
 function defaultDashboard(overrides = {}) {
   return {
-    forecastPoints:    FORECAST_POINTS,
-    netWorth:          18141.15,
-    portfolios:        PORTFOLIOS,
-    allAssets:         [],
-    goals:             GOALS,
-    newsArticles:      NEWS,
-    isLoading:         false,
-    forecastPeriod:    '1m' as const,
-    setForecastPeriod: vi.fn(),
+    forecastPoints:     FORECAST_POINTS,
+    netWorth:           18141.15,
+    portfolios:         PORTFOLIOS,
+    allAssets:          [],
+    goals:              GOALS,
+    newsArticles:       NEWS,
+    obligationReserved: 0,
+    connections:        [],
+    isLoading:          false,
+    forecastPeriod:     '1m' as const,
+    setForecastPeriod:  vi.fn(),
+    reload:             vi.fn(),
+    refreshConnections: vi.fn(),
     ...overrides,
   }
 }

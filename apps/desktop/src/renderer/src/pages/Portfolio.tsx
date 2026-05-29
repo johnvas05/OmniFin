@@ -497,9 +497,12 @@ export default function Portfolio(): React.JSX.Element {
           {/* ── Portfolio cards ── */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '1rem' }}>
             {portfolios.map((p) => (
-              <button
+              <div
                 key={p.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => loadAssets(p.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); loadAssets(p.id) } }}
                 style={{
                   background: 'var(--color-surface)',
                   border: `2px solid ${p.id === selectedPortfolioId ? 'var(--color-accent)' : 'var(--color-border)'}`,
@@ -507,7 +510,6 @@ export default function Portfolio(): React.JSX.Element {
                   padding: '1.25rem',
                   cursor: 'pointer',
                   textAlign: 'left',
-                  fontFamily: 'inherit',
                   transition: 'border-color 0.15s',
                 }}
                 onMouseEnter={(e) => {
@@ -538,7 +540,7 @@ export default function Portfolio(): React.JSX.Element {
                 <p style={{ fontWeight: 700, fontSize: '1.25rem', color: 'var(--color-accent)' }}>
                   {fmt(p.totalValue, p.currency)}
                 </p>
-              </button>
+              </div>
             ))}
           </div>
 

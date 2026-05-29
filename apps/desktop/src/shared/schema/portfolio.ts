@@ -69,3 +69,12 @@ export type Portfolio = z.infer<typeof PortfolioSchema>
 export type Asset = z.infer<typeof AssetSchema>
 export type ConnectPortfolioInput = z.infer<typeof ConnectPortfolioInput>
 export type PortfolioLookupResult = z.infer<typeof PortfolioLookupResult>
+
+// ── Per-asset insight (UC8 alt-flow 1 — price chart + risk drill-down) ────────
+export type AssetPricePoint = { date: Date; price: number }
+export type AssetInsight = {
+  history:       AssetPricePoint[]
+  risk:          'low' | 'medium' | 'high'
+  changePct:     number
+  volatilityPct: number
+}

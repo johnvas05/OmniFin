@@ -38,7 +38,7 @@ export function useAssets() {
   async function updateEstimate(assetId: string, input: UpdateAssetInput): Promise<NonLiquidAsset> {
     const updated = await window.api['asset:update'](assetId, input)
     const converted = convertDates(updated)
-    setAssets((prev) => prev.map((a) => a.id === assetId ? converted : a))
+    setAssets(assets.map((a) => a.id === assetId ? converted : a))
     return converted
   }
 

@@ -24,6 +24,7 @@ async function fetchFavicon(domain: string): Promise<string> {
 import type { IpcAPI } from '../shared/ipc'
 import type { BankingService } from './services/banking'
 import type { PortfolioService } from './services/portfolio'
+import { buildAssetInsight } from './services/assetInsightCalc'
 import type { GroupService } from './services/groups'
 import type { AgentServiceInterface } from './services/agent'
 import type { NewsService } from './services/news'
@@ -99,6 +100,10 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
     return txs
   })
   handle('bank:totalBalance',     ()           => deps.banking.getTotalBalance())
+  handle('bank:checkConnections', ()           => deps.banking.checkConnections())
+  handle('bank:reauth',           (accountId, username, password) =>
+    deps.banking.reauth(accountId as string, username as string, password as string))
+  handle('bank:expireSession',    (accountId)  => deps.banking.expireSession(accountId as string))
 
   // ── Portfolios ────────────────────────────────────────────────────────────
   handle('portfolio:list',          ()               => deps.portfolio.list())
@@ -107,6 +112,11 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('portfolio:assets',        (portfolioId)    => deps.portfolio.getAssets(portfolioId as string))
   handle('portfolio:connectWallet', (address, chain) => deps.portfolio.connectWallet(address as string, chain as string))
   handle('portfolio:lookup',        (platform, username, password) => deps.portfolio.lookup(platform as string, username as string, password as string))
+  handle('portfolio:assetInsight', async (assetId) => {
+    const asset = await deps.portfolio.getAssetById(assetId as string)
+    if (!asset) throw new Error('Asset not found.')
+    return buildAssetInsight(asset)
+  })
 
   // ── Groups ────────────────────────────────────────────────────────────────
   handle('group:create',             (data)                              => deps.groups.create(data))

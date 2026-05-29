@@ -2,12 +2,14 @@ import type {
   User,
   LoginResult,
   BankAccount,
+  BankConnectionStatus,
   ConnectBankInput,
   Transaction,
   Portfolio,
   ConnectPortfolioInput,
   PortfolioLookupResult,
   Asset,
+  AssetInsight,
   Group,
   CreateGroupInput,
   GroupExpense,
@@ -68,6 +70,9 @@ export type IpcAPI = {
   'bank:allTransactions':  () => Promise<Transaction[]>
   'bank:sync':             (accountId: string) => Promise<Transaction[]>
   'bank:totalBalance':     () => Promise<number>
+  'bank:checkConnections': () => Promise<BankConnectionStatus[]>
+  'bank:reauth':           (accountId: string, username: string, password: string) => Promise<BankAccount>
+  'bank:expireSession':    (accountId: string) => Promise<void>
 
   // ── Portfolios (UC2) ───────────────────────────────
   'portfolio:list':          () => Promise<Portfolio[]>
@@ -76,6 +81,7 @@ export type IpcAPI = {
   'portfolio:assets':        (portfolioId: string) => Promise<Asset[]>
   'portfolio:connectWallet': (address: string, chain: string) => Promise<Portfolio>
   'portfolio:lookup':        (platform: string, username: string, password: string) => Promise<PortfolioLookupResult>
+  'portfolio:assetInsight':  (assetId: string) => Promise<AssetInsight>
 
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>

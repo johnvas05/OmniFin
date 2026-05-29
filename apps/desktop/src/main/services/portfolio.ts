@@ -13,6 +13,7 @@ export interface PortfolioService {
   connect(input: ConnectPortfolioInput): Promise<Portfolio>
   delete(portfolioId: string): Promise<void>
   getAssets(portfolioId: string): Promise<Asset[]>
+  getAssetById(assetId: string): Promise<Asset | null>
   connectWallet(address: string, chain: string): Promise<Portfolio>
   lookup(platform: string, username: string, password: string): Promise<PortfolioLookupResult>
 }
@@ -67,6 +68,15 @@ export class DatabasePortfolioService implements PortfolioService {
       .from(investmentAssets)
       .where(eq(investmentAssets.portfolioId, portfolioId))
     return rows.map(toAsset)
+  }
+
+  async getAssetById(assetId: string): Promise<Asset | null> {
+    this.authService.requireUserId()
+    const [row] = await db
+      .select()
+      .from(investmentAssets)
+      .where(eq(investmentAssets.id, assetId))
+    return row ? toAsset(row) : null
   }
 
   async delete(portfolioId: string): Promise<void> {
