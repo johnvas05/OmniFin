@@ -103,7 +103,11 @@ app.whenReady().then(async () => {
 
   // ── Auth & seed ──────────────────────────────────────────────────────────────
   const auth = new AuthService()
-  await auth.seedTestUsers()
+  try {
+    await auth.seedTestUsers()
+  } catch (err) {
+    console.warn('[auth] seed skipped:', (err as Error).message)
+  }
 
   // ── Wire up services ────────────────────────────────────────────────────────
   const banking   = new DatabaseBankingService(auth)
