@@ -47,7 +47,60 @@ const labelStyle: React.CSSProperties = {
   marginBottom: '0.375rem',
 }
 
+const COOKIE_CONSENT_KEY = 'omnifin.cookies.consented'
+
 type SubmitStep = 'category' | 'ai_offer' | 'form'
+
+// ── Cookie Consent Modal ───────────────────────────────────────────────────
+
+function CookieConsentModal({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) {
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999,
+    }}>
+      <div style={{
+        background: 'var(--color-surface)', border: '1px solid var(--color-border)',
+        borderRadius: 10, padding: '2rem', maxWidth: 440, width: '100%', margin: '0 1rem',
+        display: 'flex', flexDirection: 'column', gap: '1rem',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <span style={{ fontSize: '1.5rem' }}>🍪</span>
+          <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)', margin: 0 }}>
+            Cookie Consent Required
+          </h2>
+        </div>
+        <p style={{ fontSize: '0.875rem', color: 'var(--color-muted)', lineHeight: 1.6, margin: 0 }}>
+          Submitting a support ticket sends your message and device information to our servers.
+          We use this data only to respond to your request. By clicking <strong>Accept &amp; Submit</strong>,
+          you consent to this data being processed.
+        </p>
+        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
+          <button
+            onClick={onDecline}
+            style={{
+              padding: '0.5rem 1rem', background: 'var(--color-bg)',
+              color: 'var(--color-muted)', border: '1px solid var(--color-border)',
+              borderRadius: 6, cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit',
+            }}
+          >
+            Decline
+          </button>
+          <button
+            onClick={onAccept}
+            style={{
+              padding: '0.5rem 1.25rem', background: 'var(--color-accent)',
+              color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer',
+              fontWeight: 600, fontSize: '0.875rem', fontFamily: 'inherit',
+            }}
+          >
+            Accept &amp; Submit
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function Support(): React.JSX.Element {
   const navigate = useNavigate()
@@ -61,6 +114,8 @@ export default function Support(): React.JSX.Element {
   const [submitted, setSubmitted]   = useState(false)
   const [tickets, setTickets]       = useState<SupportTicket[]>([])
   const [loading, setLoading]       = useState(false)
+  const [showCookieConsent, setShowCookieConsent] = useState(false)
+  const [cookiesDeclined, setCookiesDeclined]     = useState(false)
 
   useEffect(() => {
     if (tab === 'tickets') loadTickets()
@@ -72,6 +127,7 @@ export default function Support(): React.JSX.Element {
     setSubject('')
     setDescription('')
     setSubmitted(false)
+    setCookiesDeclined(false)
   }
 
   async function loadTickets(): Promise<void> {
@@ -83,9 +139,7 @@ export default function Support(): React.JSX.Element {
     }
   }
 
-  async function handleSubmit(e: React.FormEvent): Promise<void> {
-    e.preventDefault()
-    if (submitting) return
+  async function doSubmit(): Promise<void> {
     setSubmitting(true)
     try {
       await window.api['support:submit']({ category, subject, description })
@@ -97,11 +151,35 @@ export default function Support(): React.JSX.Element {
     }
   }
 
+  async function handleSubmit(e: React.FormEvent): Promise<void> {
+    e.preventDefault()
+    if (submitting) return
+    if (localStorage.getItem(COOKIE_CONSENT_KEY) === 'true') {
+      await doSubmit()
+    } else {
+      setShowCookieConsent(true)
+    }
+  }
+
+  async function handleCookieAccept(): Promise<void> {
+    localStorage.setItem(COOKIE_CONSENT_KEY, 'true')
+    setShowCookieConsent(false)
+    await doSubmit()
+  }
+
+  function handleCookieDecline(): void {
+    setShowCookieConsent(false)
+    setCookiesDeclined(true)
+  }
+
   const canSubmit = !submitting && subject.trim().length > 0 && description.length >= 10
   const selectedCategory = CATEGORIES.find((c) => c.value === category)!
 
   return (
     <div style={{ padding: '2rem', maxWidth: 720, margin: '0 auto' }}>
+      {showCookieConsent && (
+        <CookieConsentModal onAccept={handleCookieAccept} onDecline={handleCookieDecline} />
+      )}
       <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.25rem', color: 'var(--color-text)' }}>
         Help Center
       </h1>
@@ -319,20 +397,36 @@ export default function Support(): React.JSX.Element {
               </span>
             </div>
 
+            {cookiesDeclined && (
+              <div style={{
+                padding: '0.75rem 1rem', borderRadius: 6,
+                background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)',
+                fontSize: '0.825rem', color: 'var(--color-text)', lineHeight: 1.5,
+              }}>
+                <strong>Submission blocked.</strong> Cookie consent is required to send a support ticket.
+                {' '}<button
+                  type="button"
+                  onClick={() => { setCookiesDeclined(false); setShowCookieConsent(true) }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', fontSize: '0.825rem', fontFamily: 'inherit', textDecoration: 'underline', padding: 0 }}
+                >
+                  Review consent
+                </button>
+              </div>
+            )}
             <div>
               <button
                 type="submit"
-                disabled={!canSubmit}
+                disabled={!canSubmit || cookiesDeclined}
                 style={{
                   padding:      '0.625rem 1.5rem',
                   background:   'var(--color-accent)',
                   color:        '#fff',
                   border:       'none',
                   borderRadius: 6,
-                  cursor:       canSubmit ? 'pointer' : 'not-allowed',
+                  cursor:       (canSubmit && !cookiesDeclined) ? 'pointer' : 'not-allowed',
                   fontWeight:   600,
                   fontSize:     '0.875rem',
-                  opacity:      canSubmit ? 1 : 0.5,
+                  opacity:      (canSubmit && !cookiesDeclined) ? 1 : 0.5,
                 }}
               >
                 {submitting ? 'Submitting…' : 'Submit Ticket'}
