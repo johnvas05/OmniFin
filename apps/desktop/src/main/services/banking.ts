@@ -86,15 +86,22 @@ export class DatabaseBankingService implements BankingService {
   async connect(input: ConnectBankInput): Promise<BankAccount> {
     const userId = this.authService.requireUserId()
     const id = createId()
-    await db.insert(bankAccounts).values({
-      id,
-      userId,
-      bankName: input.bankName,
-      iban:     input.iban,
-      balance:  input.initialBalance ?? 0,
-      currency: input.currency ?? 'EUR',
-      label:    input.label ?? null,
-    })
+    try {
+      await db.insert(bankAccounts).values({
+        id,
+        userId,
+        bankName: input.bankName,
+        iban:     input.iban,
+        balance:  input.initialBalance ?? 0,
+        currency: input.currency ?? 'EUR',
+        label:    input.label ?? null,
+      })
+    } catch (err: unknown) {
+      if ((err as { errno?: number }).errno === 1062) {
+        throw new Error('An account with this IBAN is already connected.')
+      }
+      throw err
+    }
     return {
       id,
       bankName: input.bankName,

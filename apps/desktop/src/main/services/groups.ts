@@ -112,13 +112,25 @@ export class DatabaseGroupService implements GroupService {
 
   async create(input: CreateGroupInput): Promise<Group> {
     const userId = this.authService.requireUserId()
-    const id = createId()
+    const user   = await this.authService.getCurrentUser()
+    const id     = createId()
+
     await db.insert(groups).values({
       id,
       userId,
       name:        input.name,
       description: input.description ?? null,
     })
+
+    // Add the creator as the first member so they appear in the members list
+    await db.insert(groupMembers).values({
+      id:      createId(),
+      groupId: id,
+      name:    user?.name ?? 'Owner',
+      userId,
+      isDummy: false,
+    })
+
     return { id, name: input.name, description: input.description }
   }
 
