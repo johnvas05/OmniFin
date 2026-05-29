@@ -1,6 +1,7 @@
 import type {
   User,
   LoginResult,
+  ExportHistoryRecord,
   BankAccount,
   BankConnectionStatus,
   ConnectBankInput,
@@ -41,19 +42,27 @@ import type {
 } from './schema'
 
 // ── Export types (UC12) ────────────────────────────────────────────────────────
-export type ExportSection = 'transactions' | 'portfolio' | 'assets' | 'goals'
-export type ExportPeriod  = '1m' | '3m' | '6m' | '1y' | 'all'
+export type ExportSection  = 'transactions' | 'portfolio' | 'assets' | 'goals'
+export type ExportPeriod   = '1m' | '3m' | '6m' | '1y' | 'all'
+export type ReportPreset   = 'full' | 'tax' | 'investment' | 'custom'
 
 export type ExportOptions = {
-  format:   'pdf' | 'csv'
-  sections: ExportSection[]
-  period:   ExportPeriod
+  format:     'pdf' | 'csv'
+  sections:   ExportSection[]
+  period:     ExportPeriod
+  preset:     ReportPreset
+  accountIds: string[]       // empty array = all accounts
 }
 
 export type ExportResult = {
-  path:       string
-  cancelled?: boolean
+  path:        string
+  cancelled?:  boolean
+  checksum?:   string        // SHA-256 hex of the generated file
+  warnings?:   string[]      // sections that had partial data failures
+  splitPaths?: string[]      // set when file was too large and split into multiple files
 }
+
+export type { ExportHistoryRecord }
 
 export type IpcAPI = {
   // ── Auth ───────────────────────────────────────────
@@ -154,4 +163,5 @@ export type IpcAPI = {
 
   // ── Export (UC12) ──────────────────────────────────
   'export:generate': (options: ExportOptions) => Promise<ExportResult>
+  'export:history':  () => Promise<ExportHistoryRecord[]>
 }

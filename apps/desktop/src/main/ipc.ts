@@ -247,4 +247,5 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── Export ────────────────────────────────────────────────────────────────
   handle('export:generate', (options) => deps.export.generate(options))
+  handle('export:history',  ()        => deps.export.listHistory())
 }

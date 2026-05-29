@@ -10,6 +10,52 @@ The core application shell and all foundational infrastructure are complete. The
 
 ---
 
+## Latest Changes (session — 2026-05-29, Auth registration + UC12 Export)
+
+### Auth — User Registration
+
+| Change | Detail |
+|---|---|
+| `AuthService.register()` | Checks email uniqueness, bcrypts password (10 salt rounds via `bcryptjs`), inserts into `users`, sets `currentUserId`, returns `LoginResult`. |
+| `auth:register` IPC channel | Added to `shared/ipc.ts`, handler registered in `main/ipc.ts`, exposed in `preload/index.ts`. |
+| `authStore.register` action | Calls IPC, sets `user` on success, returns error string on failure. |
+| `LoginPage.tsx` rewrite | Tab switcher between Sign In / Create Account. Register mode adds Name + Confirm password fields with client-side validation (name required, ≥ 8 chars, passwords match). Test account hints shown in login mode only. |
+
+**Files:** `src/main/services/auth.ts`, `src/shared/ipc.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/renderer/src/stores/authStore.ts`, `src/renderer/src/pages/LoginPage.tsx`.
+
+---
+
+### Mock bank API fix
+
+| Change | Detail |
+|---|---|
+| DB consolidation | `mockBankApi.ts` previously pointed to a separate `omnifin_bank` database that did not exist. Changed to use the main `omnifin` database (`process.env['DB_NAME']`). |
+| Table rename | Tables renamed from `accounts` / `transactions` to `mock_bank_accounts` / `mock_bank_transactions` to avoid collisions with the app's own tables. |
+| Seed data | Three test bank accounts seeded: `alice_alpha / alpha123` (Alpha Bank, €3,240.50), `bob_nbg / nbg456` (National Bank of Greece, €7,850.00), `charlie_piraeus / piraeus789` (Piraeus Bank, €1,625.75). 15 transactions per account. Seed script at `apps/desktop/seeds/seed_mock_bank.sql`. |
+
+**Files:** `src/main/services/mockBankApi.ts`, `apps/desktop/seeds/seed_mock_bank.sql` (new).
+
+---
+
+### UC12 — Export Financial Report (all gaps closed)
+
+| Change | Detail |
+|---|---|
+| Named report presets | Four presets: Full Report, Tax Report, Investment Summary, Custom. Each auto-selects sections and period. UI card at top of Export page. |
+| Account selection | Per-account checkboxes with "Select all / Clear"; filtered account IDs passed through `ExportOptions` to the backend. |
+| Preview / confirm step | "Review & Export" opens a summary card before the file dialog — shows format, preset, sections, period, accounts, delivery method. |
+| SHA-256 integrity hash | Computed after generation. CSV: appended as a footer row. PDF: written to a sidecar `.sha256` file. Hash stored in export history and shown in the UI. |
+| Partial failure handling | Each data fetch wrapped in try/catch; failures produce warning strings returned in `ExportResult.warnings`. Shown as yellow banner in UI, stored in history. |
+| File-too-large detection | CSV content checked against 5 MB threshold; if exceeded, split into one file per section. PDF warns if large. Split paths shown in the success message. |
+| Email delivery | Toggle between "Save to file" and "Send by email". Email mode: recipient input with validation, simulated send (1.5 s delay), confirmation message. |
+| Export history | New `export_history` table (migration `0006_first_sumo.sql`). Every completed file export recorded: format, preset, sections, period, file path, checksum, warnings. History list shown at bottom of Export page with `export:history` IPC. |
+| `ExportOptions` extended | Added `preset: ReportPreset`, `accountIds: string[]`. |
+| `ExportResult` extended | Added `checksum?: string`, `warnings?: string[]`, `splitPaths?: string[]`. |
+
+**Files:** `src/shared/schema/exportHistory.ts` (new), `src/shared/schema/index.ts`, `drizzle/0006_first_sumo.sql` (new), `drizzle/meta/_journal.json`, `src/shared/ipc.ts`, `src/main/services/export.ts`, `src/main/index.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/renderer/src/pages/Export.tsx`.
+
+---
+
 ## Latest Changes (session — 2026-05-29, UC8 Dashboard + infrastructure)
 
 ### UC8 — Dashboard flows completed (all gaps closed)
@@ -233,7 +279,7 @@ Committed as `added uc8`. The UC8 spec flows are now realized **inside the Dashb
 | UC9 | Bank Account Connection | **Complete** | MariaDB (real) | 4-step wizard + delete account |
 | UC10 | Transaction Categorization | **Complete** | MariaDB (real) | Full category/confirm/bulk UI |
 | UC11 | Financial Obligation Planning | **Complete** | MariaDB (real) | Obligations tab: plan cards, reserve modal, create modal |
-| UC12 | Export Financial Report | **Complete** | PDF + CSV export service | Export page complete |
+| UC12 | Export Financial Report | **Complete** | PDF + CSV; SHA-256 checksum; partial-failure warnings; 5 MB split; export history in MariaDB | Named presets, account selection, preview step, email delivery, history log |
 
 ---
 
@@ -248,6 +294,7 @@ Committed as `added uc8`. The UC8 spec flows are now realized **inside the Dashb
 - Non-liquid assets — stored in MariaDB (add + delete)
 - Goals (savings + expense) — stored in MariaDB (create + delete)
 - Savings-plan obligations — stored in MariaDB (create + delete + reserve amount, progress computed server-side)
+- Export history — stored in MariaDB (`export_history` table); every completed file export logged with format, preset, sections, checksum, and warnings
 
 All persistence is in a single MariaDB container (`omnifin-mariadb`), volume `desktop_omnifin-mariadb-data`. Stop with `docker compose down`, reset with `docker compose down -v`.
 

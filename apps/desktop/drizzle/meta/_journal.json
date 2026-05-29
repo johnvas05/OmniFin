@@ -43,6 +43,13 @@
       "when": 1780099200000,
       "tag": "0005_news_prefs_userid",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1780084404048,
+      "tag": "0006_first_sumo",
+      "breakpoints": true
     }
   ]
 }

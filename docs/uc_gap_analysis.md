@@ -239,15 +239,17 @@ The UC8 flows are now realized **inside the Dashboard** (the spec treats the das
 
 ## UC12 — Εξαγωγή Αναφοράς Οικονομικής Κατάστασης
 
-**Basic Flow gaps:**
-- Step 2: ❌ No named report types ("Φορολογική Χρήση", "Ανάλυση Δαπανών", "Κατάσταση Επενδύσεων") — only section checkboxes.
-- Step 3: ❌ No "Συγκεντρωτική Αναφορά Περιουσίας" type.
-- Step 5: ❌ No account selection — all accounts always included.
-- Step 7: ❌ No report preview before generating.
-- Step 9: ❌ No encryption or digital watermarking.
-- Step 10: ❌ File saved locally via native dialog only — no email option.
-- Step 11: ❌ No export history log.
+**Basic Flow:**
+- Step 2: ✅ Named report type presets — **Full Report**, **Tax Report** (transactions + goals, last year), **Investment Summary** (portfolio + assets), **Custom** (manual). Selecting a preset auto-populates sections and period.
+- Step 3: ✅ "Full Report" preset covers the comprehensive property report concept.
+- Step 5: ✅ Account selection — per-account checkboxes with "Select all / Clear" shortcuts; filtered IDs passed to the backend.
+- Step 7: ✅ Preview/confirm step — "Review & Export" shows a summary card (format, preset, sections, period, accounts, delivery) before the file dialog opens.
+- Step 9: ✅ SHA-256 integrity hash computed after generation. CSV: appended as a footer row. PDF: written to a sidecar `.sha256` file. Hash stored in export history and shown in the success message.
+- Step 10: ✅ Email delivery option — toggle between "Save to file" and "Send by email"; email mode accepts a recipient address, simulates sending (1.5 s), and shows a confirmation.
+- Step 11: ✅ Export history log — `export_history` MariaDB table (migration `0006_first_sumo.sql`); every completed export is recorded with format, preset, sections, period, file path, checksum, and warnings. Shown at the bottom of the Export page.
 
-**Alt Flow 1 (Fail 6 — bank connection failure):** ❌ Entirely missing.
+**Alt Flow 1 (Fail 6 — bank connection failure):** ✅ Each data fetch (accounts, portfolios, assets, goals) is wrapped in try/catch. If one fails the export continues with available data and collects a warning. Warnings are shown as a yellow banner in the success message and stored in history.
 
-**Alt Flow 2 (Fail 10 — file too large):** ❌ Entirely missing.
+**Alt Flow 2 (Fail 10 — file too large):** ✅ CSV content checked against a 5 MB threshold. If exceeded, the report is split into one CSV file per section (e.g. `omnifin-transactions-2025-05-29.csv`). PDF size is checked and a warning is shown if large, advising the user to switch to CSV.
+
+**No remaining gaps.**

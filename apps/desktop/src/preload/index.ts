@@ -104,6 +104,7 @@ const api = {
 
   // ── Export ────────────────────────────────────────────────────────────
   'export:generate':         ipc('export:generate'),
+  'export:history':          ipc('export:history'),
 }
 
 if (process.contextIsolated) {

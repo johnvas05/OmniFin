@@ -145,7 +145,7 @@ app.whenReady().then(async () => {
     priceCheck: new MockPriceCheckService(),
     assets,
     support:    new DatabaseSupportService(auth),
-    export:     new ReportExportService(banking, portfolio, assets, goals),
+    export:     new ReportExportService(auth, banking, portfolio, assets, goals),
   })
 
   createWindow()
