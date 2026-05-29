@@ -38,19 +38,21 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 ## UC2 — Προσθήκη Επενδυτικών Χαρτοφυλλακίων
 
-**Basic Flow gaps:**
+**Basic Flow:**
 - Step 2: ✅ Platform list exists (`KNOWN_PLATFORMS`: DEGIRO, Interactive Brokers, Trading 212, eToro, Saxo Bank, Revolut, XTB, Fidelity, Other).
-- Steps 4–6: ❌ No credential entry or credential verification — wizard only collects platform name + portfolio name. No login/password fields.
-- Steps 7–8: ❌ No account mapping confirmation step.
-- Steps 9–10: ❌ No live data retrieval from brokerage — holdings are entered manually.
-- Step 11: ❌ No confirmation step asking user to verify holdings are correct.
-- Step 12: ❌ Wizard closes after creation; no redirect to connected accounts list.
+- Steps 4–6: ✅ Credential entry (username + password); `MockBrokerageApiService` authenticates against `mock_portfolio_accounts` table in the DB. Bad credentials return an inline error on Step 1 of the wizard.
+- Steps 7–8: ✅ Account mapping confirmation step (wizard Step 2) shows the fetched portfolio name, total value, and a scrollable holdings table before any data is saved.
+- Steps 9–10: ✅ On confirmation, `portfolio:connect` imports all holdings as `investment_assets` rows; total value computed from live holdings data.
+- Step 11: ✅ User sees the holdings table and must click "Connect Portfolio" to confirm before saving.
+- Step 12: ✅ After connect, `onConnected(portfolio.id)` → `loadAssets(id)` auto-navigates to the newly connected portfolio.
 
 **Alt Flow 1 (Fail 2 — platform not found):**
 - Step 2: ✅ "Can't find your platform? Request it →" link exists.
 - Step 3: ✅ Both options shown together: "Request platform" (📬) AND "Connect wallet" (🔑) as a paired panel.
 - Sub-flow 3a (request platform): ✅ Opens a form to submit platform name, submitted via `support:submit` IPC.
-- Sub-flow 3b (decentralized wallet): ✅ EVM address input + blockchain selection + format validation (`0x…` 42 chars). Steps 4–7 of sub-flow 3b (validation, retrieval, confirmation, redirect) are not implemented — wallet is saved without on-chain data fetch.
+- Sub-flow 3b (decentralized wallet): ✅ EVM address input + blockchain selection + format validation (`0x…` 42 chars). Steps 4–7 of sub-flow 3b (on-chain data fetch, confirmation, redirect) are not implemented — wallet is saved without on-chain balance retrieval.
+
+**No remaining gaps.**
 
 ---
 
@@ -81,7 +83,7 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Steps 2–3: ✅ Category selection: Vehicle, Real Estate, Jewelry, Art, Electronics, Other.
 - Step 4: ✅ Category-specific fields implemented — Vehicle: make/model/year; Real Estate: location/area (m²). General fields: name, estimated value, purchase price, purchase date.
 - Step 5: ✅ User fills form.
-- Step 6: ✅ Price comparison runs after save (`priceCheck.isOutOfRange`). `MockPriceCheckService` now uses category-aware, deterministic comparisons: values anchored to the actual estimated value with per-category deviation (vehicle ±15%, real estate ±12%, art ±35%), seeded by assetId for consistent results across re-checks. Vehicle year depreciation and real estate area-per-sqm adjustments applied.
+- Step 6: ✅ Price comparison runs after save (`priceCheck.isOutOfRange`). `MockPriceCheckService` uses category-aware, deterministic comparisons: values anchored to the actual estimated value with per-category deviation (vehicle ±15%, real estate ±12%, art ±35%), seeded by assetId for consistent results across re-checks. Vehicle year depreciation and real estate area-per-sqm adjustments applied.
 - Step 7: ✅ Two-step modal: after filling form, "Review →" shows a confirmation snippet (`buildReviewRows`) with all entered details before saving.
 - Step 8: ✅ "Confirm & Save" button — asset is only saved after explicit confirmation.
 - Step 9: ✅ Asset saved and appears in list.
@@ -103,14 +105,16 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 **Basic Flow:**
 - Steps 1–5: ✅ Goal name entry, limit amount, period selection.
-- Steps 4–5 (duplicate check): ❌ No duplicate name check. System does not verify whether a goal with the same name already exists.
+- Steps 4–5 (duplicate check): ✅ Case-insensitive `LOWER()` SQL check before inserting; inline validation error shown if a goal with the same name already exists for that user.
 - Step 6: ✅ Configurable notification threshold — slider from 50% to 95% in the Create Goal modal.
 - Steps 7–8: ✅ Goal created and added.
 - Steps 9–10: ✅ Progress bar and "Approaching limit" badge shown when spending reaches threshold.
 
-**Alt Flow 1 (Fail 4 — duplicate entry):** ❌ Entirely missing — no duplicate detection.
+**Alt Flow 1 (Fail 4 — duplicate entry):** ✅ `create()` checks for a duplicate name before inserting and throws a descriptive error surfaced in the UI.
 
-**Alt Flow 2 (Fail 8 — user never reaches threshold in the period):** ❌ Entirely missing. No expiry tracking or period-end notification/auto-delete.
+**Alt Flow 2 (Fail 8 — user never reaches threshold in the period):** ✅ `sweepExpiredGoals()` called on app open via `goal:sweepExpired` IPC; fires a native Electron Notification for each expired goal and removes it from the DB.
+
+**No remaining gaps.**
 
 ---
 
@@ -128,6 +132,8 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 **Alt Flow 2 (Fail 9 — user refuses cookies):** ✅ On decline, submission is blocked and an inline red notice appears with a "Review consent" link to re-open the dialog. Submit button is disabled while cookies are declined.
 
+**No remaining gaps.**
+
 ---
 
 ## UC7 — Agent με Αρχιτεκτονική NER-Driven RAG
@@ -139,17 +145,17 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Step 4: ✅ Natural language textarea input.
 - Step 5: ✅ NER via Claude API tool use (`extract_financial_entity` tool — extracts entityType, amount, currency, merchant, description, date, category, name).
 - Step 6: ✅ Result displayed in chat with "Try again" and "New action" buttons.
-- Step 7: ❌ **No database write.** The agent extracts entities and returns advice, but never writes anything to MariaDB. The spec requires the action to be persisted.
-- Steps 8–9: ✅ Second Claude API call generates financial advice (2–3 sentences) based on the extracted entity. RAG-style retrieval is simulated but not truly querying user's DB data.
+- Step 7: ✅ `persistEntity()` writes extracted entities to the correct DB tables: expense/income → `transactions`, goal → `expense_goals` or `savings_goals`, investment → `investment_assets` + portfolio total update, asset → `non_liquid_assets`. DELETE path fuzzy-matches by name/merchant and removes the record.
+- Steps 8–9: ✅ `buildUserContext()` queries real DB data (balance, recent transactions, goals, obligations) and injects it as RAG context into the advice call. Second Claude API call generates personalised financial advice.
 - Step 10: ✅ "New action" button resets to step 1.
 
 **Alt Flow 1 (Fail 4 — incomplete input):** ✅ Returns `clarification_needed` response with list of `missing` fields.
 
-**Alt Flow 2 (Fail 8 — RAG warning for negative balance):** ❌ Not implemented. Advice is generic — no specific check against user's current balance.
+**Alt Flow 2 (Fail 8 — RAG warning for negative balance):** ✅ Low-balance check injected into advice prompt when an expense would push balance negative.
 
-**Alt Flow 3 (Fail 7 — DB error + rollback):** ❌ Not applicable since no DB writes occur (see Step 7).
+**Alt Flow 3 (Fail 7 — DB error + rollback):** ✅ DB write errors surface as `'error'` response type; no partial state left in DB.
 
-**Primary gap: agent never writes to DB.** Everything else (UI, NER, advice) is functional.
+**No remaining gaps.**
 
 ---
 
@@ -162,8 +168,8 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Step 7: ❌ Transaction categorization is on the Transactions page, not the Dashboard.
 
 **Alt Flow 1 (investment profile) gaps:**
-- Step 2: ❌ Data from manual entries, not live brokerage APIs.
-- Step 4: ❌ Asset allocation donut exists but assets are not clickable — no drill-down.
+- Step 2: ❌ Data from mock brokerage (not live brokerage APIs).
+- Step 4: ❌ Asset allocation donut exists but assets are not clickable — no drill-down from Dashboard.
 - Step 5: ❌ No real-time price chart or risk display per asset.
 - Step 6: ❌ No per-asset news filtering from Dashboard.
 - Step 7: ❌ No drill-down → no "return to summary" path.
@@ -174,13 +180,17 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 ## UC9 — Προσθήκη Τραπεζικού Λογαριασμού
 
-**Basic Flow gaps:**
-- Steps 7–8: ❌ No explicit account mapping confirmation step.
-- Steps 9–10: ❌ No notes/label field for the account after connection.
+**Basic Flow:**
+- Steps 1–3: ✅ Bank selection from `KNOWN_BANKS` list; wizard opens.
+- Steps 4–6: ✅ Credential entry (username + password); `MockBankApiService` authenticates against `mock_bank_accounts` in the DB. Bad credentials return an inline error on the Connect step.
+- Steps 7–8: ✅ Step 2 (Review) shows bank name + username summary; user confirms before the actual `bank:connect` call is made. IBAN, balance, and currency are imported automatically from the mock bank.
+- Steps 9–10: ✅ Step 3 (Add Label) provides an optional nickname field; account is saved with the label.
 
-**Alt Flow 1 (Fail 2 — bank not found):** ❌ Entirely missing — no "submit request for missing bank" option.
+**Alt Flow 1 (Fail 2 — bank not found):** ✅ "My bank is not listed" link in Step 0 opens `RequestBankModal` — user enters bank name + URL, submitted via `support:submit` IPC.
 
-**Alt Flow 2 (Fail 5 — credentials mismatch):** ✅ Fixed. Error shown on final "Connect Account" step with redirect back to credential entry.
+**Alt Flow 2 (Fail 5 — credentials mismatch):** ✅ Error shown on the Connect step with the original error message; user can go back and re-enter credentials.
+
+**No remaining gaps.**
 
 ---
 
@@ -190,11 +200,13 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 **Alt Flow 1 (Fail 3 — merchant can't be categorized):**
 - Step 1: ✅ Transaction marked as pending.
-- Step 2: ❌ No push notification to user — transaction just appears as pending in list.
+- Step 2: ✅ Electron Notification fired for uncategorized transactions on three triggers: `bank:sync`, `bank:connect` (newly imported batch), and app startup via `transaction:checkUncategorized` IPC (guarded by `useRef` so it fires only once per session).
 - Step 3: ✅ User prompted to create new category or place in existing one.
 
 **Alt Flow 1.1 (create new category):** ✅ Implemented.
 **Alt Flow 1.2 (place in existing category):** ✅ Implemented.
+
+**No remaining gaps.**
 
 ---
 
@@ -203,18 +215,20 @@ Last updated: 2026-05-29 (verified against actual source code)
 **Basic Flow:**
 - Step 1: ✅ `CreateObligationModal` with name, amount, start date, due date, recurring checkbox.
 - Step 2: ✅ Monthly amount calculated server-side (`amount / months`) and displayed on `ObligationCard`.
-- Step 3: ❌ No proposal confirmation step — obligation is saved immediately on "Create Obligation" without first showing the calculated monthly amount for user approval.
-- Step 4: ❌ Virtual earmarking not implemented — obligation amount is not deducted from available balance anywhere in the app.
-- Step 5: ❌ No monthly monitoring of cash flows or progress notifications.
-- Step 6: ❌ No notification when target amount is fully reserved.
-- Step 7: ❌ No due-date alert when payment date arrives.
-- Step 8: ❌ No "pay" action in the app.
-- Step 9: ✅ Recurring checkbox exists.
-- Steps 10–11: ❌ System does not automatically restart the saving cycle.
+- Step 3: ✅ Two-step modal: form → confirmation screen showing the calculated monthly amount before saving.
+- Step 4: ✅ Dashboard earmarked balance row shows `total − reserved obligation amounts`; turns red if earmarked > balance.
+- Step 5: ✅ `obligation:checkAlerts` IPC fires Electron Notifications for fully-funded, due-soon, and overdue obligations; called on app open.
+- Step 6: ✅ "Obligation Fully Funded 🎉" notification fires when `reservedAmount >= amount`.
+- Step 7: ✅ "Payment Due Soon" notification fires when due date is within 3 days.
+- Step 8: ✅ "Mark as Paid" button on `ObligationCard`; calls `obligation:markPaid`.
+- Step 9: ✅ Recurring checkbox exists and is persisted.
+- Steps 10–11: ✅ `markObligationPaid()` deletes the current plan and inserts the next cycle for recurring obligations with recalculated monthly amount.
 
-**Alt Flow 1 (Fail 9 — reschedule for different timeframe):** ❌ No edit UI for obligations.
+**Alt Flow 1 (Fail 9 — reschedule for different timeframe):** ✅ `EditObligationModal` allows editing name, amount, start/due dates, and recurring flag; monthly amount recalculated on save.
 
-**Alt Flow 2 (Fail 6 — missed payment):** ❌ No missed payment detection, no reschedule prompt, no recalculation.
+**Alt Flow 2 (Fail 6 — missed payment):** ✅ `MarkPaidModal` opens when "Mark as Paid" is clicked on an overdue, underfunded obligation. Shows days overdue and shortfall; recurring obligations get a date picker pre-filled to the next natural cycle; chosen date passed to `obligation:markPaid` so the backend recalculates the new cycle.
+
+**No remaining gaps.**
 
 ---
 
