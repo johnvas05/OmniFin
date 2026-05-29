@@ -61,7 +61,7 @@ Last updated: 2026-05-29 (verified against actual source code)
 - Step 3: ✅ User chooses "Choose topics manually" → sees tag chips, or "Auto-detect from portfolio" → auto-detect runs.
 - Steps 4–5: ✅ Tag chips visible, user can toggle them.
 - Step 6: ✅ "Save preferences" button appears when preferences have changed; triggers `savePreferences`.
-- Step 6 (persistence): ❌ Preferences saved in-memory only. `news_preferences` MariaDB table exists but is not wired — preferences are lost on app restart.
+- Step 6 (persistence): ✅ `DatabaseNewsService` persists preferences per user to `news_preferences` MariaDB table (migration 0005 adds `user_id` column). Preferences survive app restarts.
 - Steps 7–8: ✅ Articles fetched from Finnhub, filtered by active tags, sorted newest first.
 - Step 9: ✅ User clicks article card.
 - Step 10: ✅ `window.open(article.url, '_blank')` — article opens in system browser. Matches spec ("redirects to article").
@@ -69,9 +69,9 @@ Last updated: 2026-05-29 (verified against actual source code)
 
 **Alt Flow 1 (automated — step 3):**
 - Step 1: ✅ "Auto-detect from portfolio" shown as a paired option alongside "Choose topics manually" in the first-visit prompt. Also available as "✦ Auto-detect tags" button in header after prompt is dismissed.
-- Steps 3–5: ❌ `applyAutoTags` does not analyze connected portfolio holdings. Auto-detect logic does not derive tags from real investment data.
+- Steps 3–5: ✅ `getAutoTags` queries user's `investment_assets` joined with `portfolios` and maps asset types (crypto/etf/stock/bond) to relevant news tags. Falls back to full tag list if no portfolio data.
 
-**Remaining gaps:** preferences not persisted to DB; auto-detect not portfolio-based.
+**No remaining gaps.**
 
 ---
 
