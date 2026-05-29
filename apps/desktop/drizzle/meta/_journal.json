@@ -36,6 +36,13 @@
       "when": 1748649600000,
       "tag": "0004_group_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1780099200000,
+      "tag": "0005_news_prefs_userid",
+      "breakpoints": true
     }
   ]
 }

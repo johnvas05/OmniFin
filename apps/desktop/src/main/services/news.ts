@@ -1,4 +1,11 @@
+import { eq } from 'drizzle-orm'
+import { createId } from '@paralleldrive/cuid2'
+import { db } from '../database'
+import { newsPreferences } from '../../shared/schema/news'
+import { investmentAssets } from '../../shared/schema/portfolio'
+import { portfolios } from '../../shared/schema/portfolio'
 import type { NewsArticle, NewsPreference } from '../../shared/schema'
+import type { AuthService } from './auth'
 
 export interface NewsService {
   getFeed(tags?: string[]): Promise<NewsArticle[]>
@@ -92,6 +99,87 @@ export class FinnhubNewsService implements NewsService {
 
   async getPreferences(): Promise<NewsPreference> {
     return { id: 'np1', tags: this.savedTags }
+  }
+}
+
+// ── Asset type → news tag mapping ────────────────────────────────────────────
+const ASSET_TAG_MAP: Record<string, string[]> = {
+  crypto: ['crypto'],
+  etf:    ['etf', 'investing'],
+  stock:  ['stocks', 'investing'],
+  bond:   ['economy', 'investing'],
+  other:  ['investing'],
+}
+
+const GREEK_TICKERS = new Set(['ALPHA', 'EUROB', 'TPEIR', 'ETE', 'OPAP', 'HTO', 'LAMP', 'AEGN', 'ADMIE'])
+
+// ── DB-backed news service wrapper ────────────────────────────────────────────
+// Delegates getFeed() to Finnhub or Mock; persists preferences in MariaDB;
+// derives auto-tags from the user's actual portfolio holdings.
+export class DatabaseNewsService implements NewsService {
+  constructor(
+    private readonly delegate: NewsService,
+    private readonly authService: AuthService,
+  ) {}
+
+  getFeed(tags?: string[]): Promise<NewsArticle[]> {
+    return this.delegate.getFeed(tags)
+  }
+
+  async getAutoTags(): Promise<string[]> {
+    try {
+      const userId = this.authService.requireUserId()
+      const rows = await db
+        .select({ assetType: investmentAssets.assetType, symbol: investmentAssets.symbol })
+        .from(investmentAssets)
+        .innerJoin(portfolios, eq(investmentAssets.portfolioId, portfolios.id))
+        .where(eq(portfolios.userId, userId))
+
+      if (rows.length === 0) return this.delegate.getAutoTags()
+
+      const tags = new Set<string>(['investing'])
+      for (const { assetType, symbol } of rows) {
+        for (const t of (ASSET_TAG_MAP[assetType] ?? ['investing'])) tags.add(t)
+        if (GREEK_TICKERS.has(symbol.toUpperCase())) tags.add('greece')
+      }
+      return Array.from(tags).sort()
+    } catch {
+      return this.delegate.getAutoTags()
+    }
+  }
+
+  async savePreferences(tags: string[]): Promise<void> {
+    const userId = this.authService.requireUserId()
+    const serialized = JSON.stringify(tags)
+    const existing = await db
+      .select({ id: newsPreferences.id })
+      .from(newsPreferences)
+      .where(eq(newsPreferences.userId, userId))
+      .limit(1)
+
+    if (existing.length > 0) {
+      await db
+        .update(newsPreferences)
+        .set({ tags: serialized, updatedAt: new Date() })
+        .where(eq(newsPreferences.userId, userId))
+    } else {
+      await db.insert(newsPreferences).values({ id: createId(), userId, tags: serialized, updatedAt: new Date() })
+    }
+  }
+
+  async getPreferences(): Promise<NewsPreference> {
+    try {
+      const userId = this.authService.requireUserId()
+      const rows = await db
+        .select()
+        .from(newsPreferences)
+        .where(eq(newsPreferences.userId, userId))
+        .limit(1)
+      if (rows.length === 0) return { id: '', tags: [] }
+      return { id: rows[0]!.id, tags: JSON.parse(rows[0]!.tags) as string[] }
+    } catch {
+      return { id: '', tags: [] }
+    }
   }
 }
 
