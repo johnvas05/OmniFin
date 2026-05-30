@@ -57,16 +57,6 @@ async function getUserAccountIds(userId: string): Promise<string[]> {
   return rows.map((r) => r.id)
 }
 
-// Deterministic small balance drift used by sync() in place of a real bank API.
-// When a real open-banking client lands, replace this with the live fetch.
-function pseudoRandomDelta(accountId: string): number {
-  let h = 0
-  const s = `${accountId}:${Date.now()}`
-  for (let i = 0; i < s.length; i++) h = Math.imul(31, h) + s.charCodeAt(i) | 0
-  const x = Math.sin(Math.abs(h) + 1) * 10000
-  const rand = Math.floor((x - Math.floor(x)) * 200)
-  return (rand - 100) * 0.5
-}
 
 export class DatabaseBankingService implements BankingService {
   // In-memory set of accounts whose bank session has "expired" (UC8 alt-flow 2).
@@ -84,14 +74,17 @@ export class DatabaseBankingService implements BankingService {
       .select()
       .from(bankAccounts)
       .where(eq(bankAccounts.userId, userId))
-      .orderBy(bankAccounts.createdAt)
-    return rows.map((r) => ({
-      id:       r.id,
-      bankName: r.bankName,
-      iban:     r.iban,
-      balance:  r.balance,
-      currency: r.currency,
-      label:    r.label ?? undefined,
+      .orderBy(bankAccounts.id)
+    return Promise.all(rows.map(async (r) => {
+      const live = await this.mockBankApi.getByIban(r.iban)
+      return {
+        id:       r.id,
+        bankName: live?.account.bankName ?? '',
+        iban:     r.iban,
+        balance:  live?.account.balance  ?? 0,
+        currency: live?.account.currency ?? 'EUR',
+        label:    r.label ?? undefined,
+      }
     }))
   }
 
@@ -101,24 +94,20 @@ export class DatabaseBankingService implements BankingService {
     // Authenticate against mock bank and fetch account + transactions
     const bankData = await this.mockBankApi.authenticate(input.bankName, input.username, input.password)
 
+    // Check for existing connection before inserting
+    const [existing] = await db
+      .select({ id: bankAccounts.id })
+      .from(bankAccounts)
+      .where(and(eq(bankAccounts.userId, userId), eq(bankAccounts.iban, bankData.account.iban)))
+    if (existing) throw new Error('An account with this IBAN is already connected.')
+
     const id = createId()
-    try {
-      await db.insert(bankAccounts).values({
-        id,
-        userId,
-        bankName: input.bankName,
-        iban:     bankData.account.iban,
-        balance:  bankData.account.balance,
-        currency: bankData.account.currency,
-        label:    input.label ?? null,
-      })
-    } catch (err: unknown) {
-      const cause = (err as { cause?: { errno?: number } }).cause
-      if (cause?.errno === 1062 || (err as { errno?: number }).errno === 1062) {
-        throw new Error('An account with this IBAN is already connected.')
-      }
-      throw err
-    }
+    await db.insert(bankAccounts).values({
+      id,
+      userId,
+      iban:  bankData.account.iban,
+      label: input.label ?? null,
+    })
 
     // Bulk-import transactions from the bank
     if (bankData.transactions.length > 0) {
@@ -146,7 +135,7 @@ export class DatabaseBankingService implements BankingService {
     }
     return {
       id,
-      bankName: input.bankName,
+      bankName: bankData.account.bankName,
       iban:     bankData.account.iban,
       balance:  bankData.account.balance,
       currency: bankData.account.currency,
@@ -198,10 +187,6 @@ export class DatabaseBankingService implements BankingService {
     if (this.expiredSessions.has(accountId)) {
       throw new Error('AUTH_ERROR: session expired — please re-authenticate with your bank.')
     }
-    await db
-      .update(bankAccounts)
-      .set({ balance: sql`balance + ${pseudoRandomDelta(accountId)}` })
-      .where(eq(bankAccounts.id, accountId))
     return this.getTransactions(accountId)
   }
 
@@ -235,27 +220,26 @@ export class DatabaseBankingService implements BankingService {
       .where(and(eq(bankAccounts.id, accountId), eq(bankAccounts.userId, userId)))
     if (!row) throw new Error('Account not found.')
 
+    const live = await this.mockBankApi.getByIban(row.iban)
+    if (!live) throw new Error('Account not found in bank system.')
+
     // Re-validate credentials against the (mock) bank; throws on bad credentials.
-    await this.mockBankApi.authenticate(row.bankName, username, password)
+    await this.mockBankApi.authenticate(live.account.bankName, username, password)
     this.expiredSessions.delete(accountId)
 
     return {
       id:       row.id,
-      bankName: row.bankName,
-      iban:     row.iban,
-      balance:  row.balance,
-      currency: row.currency,
+      bankName: live.account.bankName,
+      iban:     live.account.iban,
+      balance:  live.account.balance,
+      currency: live.account.currency,
       label:    row.label ?? undefined,
     }
   }
 
   async getTotalBalance(): Promise<number> {
-    const userId = this.authService.requireUserId()
-    const rows = await db
-      .select({ balance: bankAccounts.balance })
-      .from(bankAccounts)
-      .where(eq(bankAccounts.userId, userId))
-    return rows.reduce((sum, r) => sum + r.balance, 0)
+    const accounts = await this.getAccounts()
+    return accounts.reduce((sum, a) => sum + a.balance, 0)
   }
 
   async countUncategorized(): Promise<number> {

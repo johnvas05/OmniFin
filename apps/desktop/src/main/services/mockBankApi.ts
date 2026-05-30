@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise'
 
 export interface MockBankAccount {
+  bankName:  string
   iban:      string
   balance:   number
   currency:  string
@@ -37,7 +38,7 @@ export class MockBankApiService {
     password: string,
   ): Promise<MockBankAuthResult> {
     const [accountRows] = await pool.execute<mysql.RowDataPacket[]>(
-      'SELECT id, iban, balance, currency, full_name FROM mock_bank_accounts WHERE bank_name = ? AND username = ? AND password = ?',
+      'SELECT id, bank_name, iban, balance, currency, full_name FROM mock_bank_accounts WHERE bank_name = ? AND username = ? AND password = ?',
       [bankName, username, password],
     )
 
@@ -46,14 +47,26 @@ export class MockBankApiService {
     }
 
     const row = accountRows[0]!
+    return this._buildResult(row)
+  }
 
+  async getByIban(iban: string): Promise<MockBankAuthResult | null> {
+    const [accountRows] = await pool.execute<mysql.RowDataPacket[]>(
+      'SELECT id, bank_name, iban, balance, currency, full_name FROM mock_bank_accounts WHERE iban = ?',
+      [iban],
+    )
+    if (accountRows.length === 0) return null
+    return this._buildResult(accountRows[0]!)
+  }
+
+  private async _buildResult(row: mysql.RowDataPacket): Promise<MockBankAuthResult> {
     const [txRows] = await pool.execute<mysql.RowDataPacket[]>(
       'SELECT amount, currency, merchant, description, date FROM mock_bank_transactions WHERE account_id = ? ORDER BY date DESC',
       [row['id']],
     )
-
     return {
       account: {
+        bankName:  row['bank_name'] as string,
         iban:      row['iban']      as string,
         balance:   row['balance']   as number,
         currency:  row['currency']  as string,
