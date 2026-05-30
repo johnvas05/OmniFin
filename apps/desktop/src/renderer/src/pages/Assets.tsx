@@ -138,6 +138,7 @@ interface AddForm {
   make:     string
   model:    string
   year:     string
+  vin:      string
   // Real Estate
   location: string
   area:     string
@@ -145,7 +146,7 @@ interface AddForm {
 
 const EMPTY_FORM: AddForm = {
   name: '', category: '', estimatedValue: '', purchasePrice: '', purchaseDate: '',
-  make: '', model: '', year: '', location: '', area: '',
+  make: '', model: '', year: '', vin: '', location: '', area: '',
 }
 
 type ReviewRow = { label: string; value: string }
@@ -176,6 +177,7 @@ function buildInput(form: AddForm): AddAssetInput {
     if (form.make)  characteristics.make  = form.make
     if (form.model) characteristics.model = form.model
     if (form.year)  characteristics.year  = parseInt(form.year, 10)
+    if (form.vin)   characteristics.vin   = form.vin.trim().toUpperCase()
   }
   if (form.category === 'Real Estate') {
     if (form.location) characteristics.location = form.location
@@ -189,6 +191,69 @@ function buildInput(form: AddForm): AddAssetInput {
     purchaseDate:   form.purchaseDate  ? new Date(form.purchaseDate)    : undefined,
     characteristics: Object.keys(characteristics).length > 0 ? characteristics : undefined,
   }
+}
+
+// ── Vehicle fields with VIN autofill ──────────────────────────────────────
+
+function VehicleFields({
+  form, setForm, errors,
+}: {
+  form: AddForm
+  setForm: React.Dispatch<React.SetStateAction<AddForm>>
+  errors: Partial<Record<keyof AddForm, string>>
+}) {
+  const [vinLoading, setVinLoading] = React.useState(false)
+  const [vinError,   setVinError]   = React.useState<string | null>(null)
+
+  async function handleVinLookup() {
+    const vin = form.vin.trim().toUpperCase()
+    if (vin.length !== 17) { setVinError('VIN must be exactly 17 characters'); return }
+    setVinLoading(true)
+    setVinError(null)
+    try {
+      const info = await window.api['asset:vinLookup'](vin)
+      if (!info) { setVinError('Vehicle not found in NHTSA database'); return }
+      setForm((f) => ({
+        ...f,
+        make:  info.make,
+        model: info.model,
+        year:  String(info.year),
+        name:  f.name || `${info.year} ${info.make} ${info.model}`,
+      }))
+    } catch {
+      setVinError('VIN lookup failed — fill in details manually')
+    } finally {
+      setVinLoading(false)
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.75rem', background: 'var(--color-bg)', borderRadius: '0.5rem', border: '1px solid var(--color-border)' }}>
+      <p style={{ fontSize: '0.78rem', color: 'var(--color-muted)', fontWeight: 600, marginBottom: '0.1rem' }}>Vehicle details (optional)</p>
+
+      {/* VIN autofill */}
+      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end' }}>
+        <div style={{ flex: 1 }}>
+          <Input
+            label="VIN (auto-fill make/model/year)"
+            value={form.vin}
+            onChange={(e) => { setForm((f) => ({ ...f, vin: e.target.value })); setVinError(null) }}
+            placeholder="17-character VIN"
+          />
+        </div>
+        <Button size="sm" variant="ghost" onClick={handleVinLookup} loading={vinLoading} style={{ marginBottom: '0.1rem' }}>
+          Look up
+        </Button>
+      </div>
+      {vinError && <span style={{ fontSize: '0.78rem', color: 'var(--color-danger)' }}>{vinError}</span>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <Input label="Make" value={form.make} onChange={(e) => setForm((f) => ({ ...f, make: e.target.value }))} placeholder="e.g. Toyota" error={errors.make} />
+        <Input label="Model" value={form.model} onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} placeholder="e.g. Corolla" error={errors.model} />
+      </div>
+      <Input label="Year" type="number" min="1900" max={String(new Date().getFullYear() + 1)} value={form.year} onChange={(e) => setForm((f) => ({ ...f, year: e.target.value }))} placeholder="e.g. 2020" error={errors.year} />
+    </div>
+  )
 }
 
 interface AddAssetModalProps {
@@ -278,14 +343,7 @@ function AddAssetModal({ open, onClose, onAdded, add, initialForm }: AddAssetMod
 
           {/* Vehicle-specific fields */}
           {form.category === 'Vehicle' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.75rem', background: 'var(--color-bg)', borderRadius: '0.5rem', border: '1px solid var(--color-border)' }}>
-              <p style={{ fontSize: '0.78rem', color: 'var(--color-muted)', fontWeight: 600, marginBottom: '0.25rem' }}>Vehicle details (optional)</p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <Input label="Make" value={form.make} onChange={(e) => setForm((f) => ({ ...f, make: e.target.value }))} placeholder="e.g. Toyota" error={errors.make} />
-                <Input label="Model" value={form.model} onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} placeholder="e.g. Corolla" error={errors.model} />
-              </div>
-              <Input label="Year" type="number" min="1900" max={String(new Date().getFullYear() + 1)} value={form.year} onChange={(e) => setForm((f) => ({ ...f, year: e.target.value }))} placeholder="e.g. 2020" error={errors.year} />
-            </div>
+            <VehicleFields form={form} setForm={setForm} errors={errors} />
           )}
 
           {/* Real Estate-specific fields */}
@@ -428,6 +486,17 @@ function PriceWarningModal({ open, onClose, onAdjust, comparison }: PriceWarning
           Your asset has been saved with your estimated value. You can adjust the estimate below
           or keep it as entered.
         </p>
+        {comparison.marketUrl && (
+          <a
+            href={comparison.marketUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{ fontSize: '0.8rem', color: 'var(--color-accent)', textDecoration: 'none' }}
+            onClick={(e) => { e.preventDefault(); window.open(comparison.marketUrl!, '_blank') }}
+          >
+            View comparable listings on AutoScout24 →
+          </a>
+        )}
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <Button variant="ghost" onClick={onAdjust} style={{ flex: 1 }}>Adjust my estimate</Button>
           <Button variant="primary" onClick={onClose} style={{ flex: 1 }}>Got it</Button>

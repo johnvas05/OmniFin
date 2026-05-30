@@ -44,6 +44,7 @@ export const PriceComparisonSchema = z.object({
   delta:          z.number(),
   deltaPercent:   z.number(),
   isOutOfRange:   z.boolean(),
+  marketUrl:      z.string().optional(),
 })
 
 export const UpdateAssetInput = z.object({

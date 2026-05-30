@@ -117,6 +117,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
     if (!asset) throw new Error('Asset not found.')
     return buildAssetInsight(asset)
   })
+  handle('portfolio:refreshPrices', (portfolioId) => deps.portfolio.refreshPrices(portfolioId as string))
 
   // ── Groups ────────────────────────────────────────────────────────────────
   handle('group:create',             (data)                              => deps.groups.create(data))
@@ -153,6 +154,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
     const asset = await deps.assets.get((data as { assetId: string }).assetId)
     return deps.priceCheck.check(data, asset)
   })
+  handle('asset:vinLookup',  (vin) => deps.priceCheck.vinLookup(vin as string))
 
   // ── AI Agent ──────────────────────────────────────────────────────────────
   handle('agent:process', (data) => deps.agent.process(data))

@@ -27,13 +27,14 @@ import { DatabaseSupportService }   from './services/support'
 // UC7 Agent       — Anthropic-backed when ANTHROPIC_API_KEY is set; mock otherwise.
 // UC8 Forecasting — procedural; reads real balances via DatabaseBankingService.
 // UC4 Price check — procedural (synthetic comparisons).
-import { MockBankApiService }                  from './services/mockBankApi'
-import { MockBrokerageApiService }             from './services/mockBrokerageApi'
-import { AgentService, MockAgentService }                        from './services/agent'
+import { MockBankApiService }                               from './services/mockBankApi'
+import { MockBrokerageApiService }                          from './services/mockBrokerageApi'
+import { RealBrokerageApiService }                          from './services/realBrokerageApi'
+import { AgentService, MockAgentService }                   from './services/agent'
 import { MockNewsService, FinnhubNewsService, DatabaseNewsService } from './services/news'
-import { DatabaseLiquidityService }            from './services/liquidity'
-import { MockPriceCheckService }               from './services/priceCheck'
-import { ReportExportService }                 from './services/export'
+import { DatabaseLiquidityService }                         from './services/liquidity'
+import { RealPriceCheckService }                            from './services/realPriceCheckService'
+import { ReportExportService }                              from './services/export'
 
 const env = {
   anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
@@ -113,9 +114,9 @@ app.whenReady().then(async () => {
 
   // ── Wire up services ────────────────────────────────────────────────────────
   const mockBankApi      = new MockBankApiService()
-  const mockBrokerageApi = new MockBrokerageApiService()
+  const brokerageApi     = new RealBrokerageApiService(new MockBrokerageApiService())
   const banking          = new DatabaseBankingService(auth, mockBankApi)
-  const portfolio        = new DatabasePortfolioService(auth, mockBrokerageApi)
+  const portfolio        = new DatabasePortfolioService(auth, brokerageApi, env.finnhubApiKey)
   const goals     = new DatabaseGoalsService(auth)
   const assets    = new DatabaseAssetService(auth)
 
@@ -127,6 +128,8 @@ app.whenReady().then(async () => {
     console.log('[services] support   = DB')
     console.log('[services] news      =', env.finnhubApiKey   ? 'Finnhub' : 'mock')
     console.log('[services] agent     =', env.anthropicApiKey ? 'REAL'    : 'mock')
+    console.log('[services] brokerage = Alpaca + Trading212 + Binance (real) + mock fallback')
+    console.log('[services] priceCheck= NHTSA depreciation (real) + AutoScout24 links')
   }
 
   registerAllHandlers({
@@ -142,7 +145,7 @@ app.whenReady().then(async () => {
     categories: new DatabaseCategoryService(),
     goals,
     liquidity:  new DatabaseLiquidityService(auth),
-    priceCheck: new MockPriceCheckService(),
+    priceCheck: new RealPriceCheckService(),
     assets,
     support:    new DatabaseSupportService(auth),
     export:     new ReportExportService(auth, banking, portfolio, assets, goals),

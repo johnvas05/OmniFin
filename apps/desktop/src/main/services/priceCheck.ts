@@ -3,6 +3,7 @@ import type { NonLiquidAsset } from '../../shared/schema'
 
 export interface PriceCheckService {
   check(input: PriceCheckInput, asset?: NonLiquidAsset | null): Promise<PriceComparison>
+  vinLookup(vin: string): Promise<{ make: string; model: string; year: number } | null>
 }
 
 // Category-specific deviation (±%) before flagging as out-of-range
@@ -35,6 +36,8 @@ function vehicleAgeAdjustment(characteristics?: Record<string, unknown>): number
 }
 
 export class MockPriceCheckService implements PriceCheckService {
+  async vinLookup(_vin: string) { return null }
+
   async check(input: PriceCheckInput, asset?: NonLiquidAsset | null): Promise<PriceComparison> {
     const category       = asset?.category ?? 'Other'
     const estimatedValue = asset?.estimatedValue ?? 10_000

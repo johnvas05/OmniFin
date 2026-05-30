@@ -6,7 +6,7 @@ import { portfolios, investmentAssets } from '../../shared/schema/portfolio'
 import { deWallets } from '../../shared/schema/wallet'
 import type { Portfolio, Asset, ConnectPortfolioInput, PortfolioLookupResult } from '../../shared/schema'
 import type { AuthService } from './auth'
-import type { MockBrokerageApiService } from './mockBrokerageApi'
+import type { RealBrokerageApiService } from './realBrokerageApi'
 
 export interface PortfolioService {
   list(): Promise<Portfolio[]>
@@ -16,6 +16,7 @@ export interface PortfolioService {
   getAssetById(assetId: string): Promise<Asset | null>
   connectWallet(address: string, chain: string): Promise<Portfolio>
   lookup(platform: string, username: string, password: string): Promise<PortfolioLookupResult>
+  refreshPrices(portfolioId: string): Promise<Asset[]>
 }
 
 type PortfolioRow = typeof portfolios.$inferSelect
@@ -47,8 +48,9 @@ function toAsset(row: AssetRow): Asset {
 
 export class DatabasePortfolioService implements PortfolioService {
   constructor(
-    private authService:     AuthService,
-    private mockBrokerageApi: MockBrokerageApiService,
+    private authService:    AuthService,
+    private brokerageApi:   RealBrokerageApiService,
+    private finnhubKey:     string | undefined,
   ) {}
 
   async list(): Promise<Portfolio[]> {
@@ -101,7 +103,7 @@ export class DatabasePortfolioService implements PortfolioService {
   async connect(input: ConnectPortfolioInput): Promise<Portfolio> {
     const userId = this.authService.requireUserId()
 
-    const brokerageData = await this.mockBrokerageApi.authenticate(
+    const brokerageData = await this.brokerageApi.authenticate(
       input.platform, input.username, input.password,
     )
 
@@ -137,7 +139,7 @@ export class DatabasePortfolioService implements PortfolioService {
   }
 
   async lookup(platform: string, username: string, password: string): Promise<PortfolioLookupResult> {
-    const result = await this.mockBrokerageApi.authenticate(platform, username, password)
+    const result = await this.brokerageApi.authenticate(platform, username, password)
     return {
       portfolioName: result.portfolioName,
       currency:      result.currency,
@@ -150,6 +152,41 @@ export class DatabasePortfolioService implements PortfolioService {
         assetType:    h.assetType,
       })),
     }
+  }
+
+  async refreshPrices(portfolioId: string): Promise<Asset[]> {
+    if (!this.finnhubKey) throw new Error('FINNHUB_API_KEY not set — cannot refresh prices.')
+    this.authService.requireUserId()
+    const rows = await db.select().from(investmentAssets).where(eq(investmentAssets.portfolioId, portfolioId))
+    if (rows.length === 0) return []
+
+    const key = this.finnhubKey
+    const updated = await Promise.all(
+      rows.map(async (row) => {
+        try {
+          const res = await fetch(
+            `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(row.symbol)}&token=${key}`,
+          )
+          if (!res.ok) return row
+          const data = await res.json() as { c: number }
+          const price = data.c
+          if (!price || price <= 0) return row
+          await db
+            .update(investmentAssets)
+            .set({ currentPrice: price, updatedAt: new Date() })
+            .where(eq(investmentAssets.id, row.id))
+          return { ...row, currentPrice: price }
+        } catch {
+          return row
+        }
+      }),
+    )
+
+    // Refresh portfolio total value
+    const total = updated.reduce((s, a) => s + a.quantity * a.currentPrice, 0)
+    await db.update(portfolios).set({ totalValue: total }).where(eq(portfolios.id, portfolioId))
+
+    return updated.map(toAsset)
   }
 
   async connectWallet(address: string, chain: string): Promise<Portfolio> {

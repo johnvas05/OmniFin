@@ -48,7 +48,7 @@ export const AssetSchema = z.object({
 export const ConnectPortfolioInput = z.object({
   platform: z.string().min(1),
   username: z.string().min(1),
-  password: z.string().min(1),
+  password: z.string().default(''),   // empty for single-key platforms (Trading 212)
   label:    z.string().optional(),
 })
 

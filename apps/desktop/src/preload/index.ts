@@ -32,6 +32,7 @@ const api = {
   'portfolio:connectWallet': ipc('portfolio:connectWallet'),
   'portfolio:lookup':        ipc('portfolio:lookup'),
   'portfolio:assetInsight':  ipc('portfolio:assetInsight'),
+  'portfolio:refreshPrices': ipc('portfolio:refreshPrices'),
 
   // ── Groups ────────────────────────────────────────────────────────────
   'group:create':              ipc('group:create'),
@@ -58,6 +59,7 @@ const api = {
   'asset:update':            ipc('asset:update'),
   'asset:delete':            ipc('asset:delete'),
   'asset:priceCheck':        ipc('asset:priceCheck'),
+  'asset:vinLookup':         ipc('asset:vinLookup'),
 
   // ── AI Agent ──────────────────────────────────────────────────────────
   'agent:process':           ipc('agent:process'),

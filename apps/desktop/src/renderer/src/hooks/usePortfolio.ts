@@ -47,5 +47,12 @@ export function usePortfolio() {
     }
   }
 
-  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio }
+  const refreshPrices = async (portfolioId: string): Promise<void> => {
+    const updated = await window.api['portfolio:refreshPrices'](portfolioId)
+    setAssets(updated)
+    const ps = await window.api['portfolio:list']()
+    setPortfolios(ps)
+  }
+
+  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio, refreshPrices }
 }

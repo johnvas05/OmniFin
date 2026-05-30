@@ -12,9 +12,15 @@ import type { ConnectPortfolioInput, PortfolioLookupResult } from '@shared/schem
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const KNOWN_PLATFORMS = [
-  'DEGIRO', 'Interactive Brokers', 'Trading 212', 'eToro',
+  'Alpaca', 'Trading 212', 'Binance',
+  'DEGIRO', 'Interactive Brokers', 'eToro',
   'Saxo Bank', 'Revolut', 'XTB', 'Fidelity', 'Other',
 ]
+
+// Platforms backed by real APIs
+const REAL_PLATFORMS      = new Set(['Alpaca', 'Trading 212', 'Binance'])
+// Platforms that only need one key (no secret)
+const SINGLE_KEY_PLATFORMS = new Set(['Trading 212'])
 
 const CHAINS = [
   { value: 'ethereum', label: 'Ethereum' },
@@ -214,34 +220,46 @@ function ConnectWizard({ open, onClose, connect, connectWallet, lookup, onConnec
 
   // ── Step 1a: Brokerage credentials ────────────────────────────────────────
 
+  const isRealPlatform   = REAL_PLATFORMS.has(form.platform)
+  const isSingleKey      = SINGLE_KEY_PLATFORMS.has(form.platform)
+  const keyLabel         = isRealPlatform ? 'API Key' : 'Username'
+  const secretLabel      = form.platform === 'Alpaca' ? 'API Secret' : 'Password'
+
   const step1Brokerage = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <p style={{ fontSize: '0.85rem', color: 'var(--color-muted)', margin: 0 }}>
-        Enter your brokerage login credentials. We'll fetch your portfolio and holdings automatically.
+        {isRealPlatform
+          ? 'Enter your API credentials to import live holdings.'
+          : 'Enter your brokerage login credentials. We\'ll fetch your portfolio and holdings automatically.'}
       </p>
       <Select
         label="Platform"
         value={form.platform}
-        onChange={(v) => { setForm((f) => ({ ...f, platform: v })); setErrors({}) }}
-        options={KNOWN_PLATFORMS.map((p) => ({ value: p, label: p }))}
+        onChange={(v) => { setForm((f) => ({ ...f, platform: v, username: '', password: '' })); setErrors({}) }}
+        options={KNOWN_PLATFORMS.map((p) => ({
+          value: p,
+          label: REAL_PLATFORMS.has(p) ? `${p} ✓ Real API` : p,
+        }))}
         placeholder="Select a brokerage…"
         error={errors.platform}
       />
       <Input
-        label="Username"
-        placeholder="Your brokerage username"
+        label={keyLabel}
+        placeholder={isRealPlatform ? `Your ${form.platform} API key` : 'Your brokerage username'}
         value={form.username}
         onChange={(e) => { setForm((f) => ({ ...f, username: e.target.value })); setErrors({}) }}
         autoFocus
       />
-      <Input
-        label="Password"
-        type="password"
-        placeholder="Your brokerage password"
-        value={form.password}
-        onChange={(e) => { setForm((f) => ({ ...f, password: e.target.value })); setErrors({}) }}
-        onKeyDown={(e) => e.key === 'Enter' && handlePreview()}
-      />
+      {!isSingleKey && (
+        <Input
+          label={secretLabel}
+          type="password"
+          placeholder={isRealPlatform ? `Your ${form.platform} API secret` : 'Your brokerage password'}
+          value={form.password}
+          onChange={(e) => { setForm((f) => ({ ...f, password: e.target.value })); setErrors({}) }}
+          onKeyDown={(e) => e.key === 'Enter' && handlePreview()}
+        />
+      )}
       {errors.username && <span style={{ fontSize: '0.8rem', color: 'var(--color-danger)' }}>{errors.username}</span>}
       {errors.password && <span style={{ fontSize: '0.8rem', color: 'var(--color-danger)' }}>{errors.password}</span>}
       {submitError && (
@@ -250,7 +268,9 @@ function ConnectWizard({ open, onClose, connect, connectWallet, lookup, onConnec
         </div>
       )}
       <div style={{ marginTop: '0.25rem', padding: '0.65rem 0.75rem', background: 'rgba(0,200,150,0.06)', borderRadius: '0.375rem', fontSize: '0.78rem', color: 'var(--color-muted)', borderLeft: '3px solid var(--color-accent)' }}>
-        Your credentials are verified securely and never stored on this device.
+        {isRealPlatform
+          ? 'Your API credentials are used only to fetch holdings and are never stored.'
+          : 'Your credentials are verified securely and never stored on this device.'}
       </div>
 
       {requestOpen ? (
@@ -437,7 +457,7 @@ function AssetTypeBadge({ type }: { type: string }) {
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function Portfolio(): React.JSX.Element {
-  const { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio } = usePortfolio()
+  const { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio, refreshPrices } = usePortfolio()
   const [showWizard, setShowWizard] = useState(false)
 
   const totalValue        = portfolios.reduce((sum, p) => sum + p.totalValue, 0)
@@ -546,7 +566,15 @@ export default function Portfolio(): React.JSX.Element {
 
           {/* ── Holdings table for selected portfolio ── */}
           {selectedPortfolio && (
-            <Card title={`${selectedPortfolio.name} — Holdings`}>
+            <Card title={`${selectedPortfolio.name} — Holdings`} actions={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => { await refreshPrices(selectedPortfolio.id) }}
+              >
+                ↻ Refresh Prices
+              </Button>
+            }>
               {assets.length === 0 ? (
                 <p style={{ color: 'var(--color-muted)', fontSize: '0.875rem' }}>
                   No assets in this portfolio yet.

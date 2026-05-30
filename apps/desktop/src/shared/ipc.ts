@@ -91,6 +91,7 @@ export type IpcAPI = {
   'portfolio:connectWallet': (address: string, chain: string) => Promise<Portfolio>
   'portfolio:lookup':        (platform: string, username: string, password: string) => Promise<PortfolioLookupResult>
   'portfolio:assetInsight':  (assetId: string) => Promise<AssetInsight>
+  'portfolio:refreshPrices': (portfolioId: string) => Promise<Asset[]>
 
   // ── Groups (UC1) ───────────────────────────────────
   'group:create':          (data: CreateGroupInput) => Promise<Group>
@@ -117,6 +118,7 @@ export type IpcAPI = {
   'asset:update':     (assetId: string, data: UpdateAssetInput) => Promise<NonLiquidAsset>
   'asset:delete':     (assetId: string) => Promise<void>
   'asset:priceCheck': (data: PriceCheckInput) => Promise<PriceComparison>
+  'asset:vinLookup':  (vin: string) => Promise<{ make: string; model: string; year: number } | null>
 
   // ── AI Agent (UC7) ─────────────────────────────────
   'agent:process': (data: AgentInput) => Promise<AgentResponse>
