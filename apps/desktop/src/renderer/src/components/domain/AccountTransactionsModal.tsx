@@ -6,6 +6,7 @@ import Spinner from '../ui/Spinner'
 import TransactionRow from './TransactionRow'
 import CategoryPicker from './CategoryPicker'
 import { useTransactions } from '../../hooks/useTransactions'
+import { useAccountStore } from '../../stores/accountStore'
 
 const fmt = (n: number, currency = 'EUR') =>
   new Intl.NumberFormat('el-GR', { style: 'currency', currency }).format(n)
@@ -23,6 +24,7 @@ export default function AccountTransactionsModal({
 }): React.JSX.Element | null {
   const { transactions, categories, isLoading, reload, assignCategory, confirmAutoCategory, createCategory } =
     useTransactions(account?.id ?? null)
+  const { setAccounts, setTotalBalance } = useAccountStore()
   const [pickerTx,  setPickerTx]  = useState<Transaction | null>(null)
   const [syncing,   setSyncing]   = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
@@ -45,6 +47,12 @@ export default function AccountTransactionsModal({
     try {
       await window.api['bank:sync'](account.id)
       await reload()
+      const [accs, total] = await Promise.all([
+        window.api['bank:list'](),
+        window.api['bank:totalBalance'](),
+      ])
+      setAccounts(accs)
+      setTotalBalance(total)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setSyncError(
