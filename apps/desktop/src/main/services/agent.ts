@@ -113,7 +113,13 @@ export class AgentService implements AgentServiceInterface {
 
   private async buildUserContext(userId: string): Promise<{ text: string; balance: number }> {
     const accounts = await db.select().from(bankAccounts).where(eq(bankAccounts.userId, userId))
-    const balance  = accounts.reduce((s, a) => s + a.balance, 0)
+    const [balRow] = await db.execute<{ total: number }>(
+      sql`SELECT COALESCE(SUM(mba.balance), 0) AS total
+          FROM bank_accounts ba
+          LEFT JOIN mock_bank_accounts mba ON mba.iban = ba.iban
+          WHERE ba.user_id = ${userId}`
+    )
+    const balance = Number((balRow as { total: number } | undefined)?.total ?? 0)
 
     const accountIds = accounts.map((a) => a.id)
     const recentTxs  = accountIds.length > 0

@@ -19,11 +19,13 @@ export class DatabaseLiquidityService implements LiquidityService {
   async forecast(period: '1w' | '1m' | '1y'): Promise<ForecastPoint[]> {
     const userId = this.authService.requireUserId()
 
-    const [balRow] = await db
-      .select({ total: sql<number>`COALESCE(SUM(${bankAccounts.balance}), 0)` })
-      .from(bankAccounts)
-      .where(eq(bankAccounts.userId, userId))
-    const currentBalance = Number(balRow?.total ?? 0)
+    const [balRow] = await db.execute<{ total: number }>(
+      sql`SELECT COALESCE(SUM(mba.balance), 0) AS total
+          FROM bank_accounts ba
+          LEFT JOIN mock_bank_accounts mba ON mba.iban = ba.iban
+          WHERE ba.user_id = ${userId}`
+    )
+    const currentBalance = Number((balRow as { total: number } | undefined)?.total ?? 0)
 
     const since = new Date()
     since.setDate(since.getDate() - 90)
@@ -51,10 +53,12 @@ export class DatabaseLiquidityService implements LiquidityService {
   async getNetWorth(): Promise<number> {
     const userId = this.authService.requireUserId()
 
-    const [bankRow] = await db
-      .select({ total: sql<number>`COALESCE(SUM(${bankAccounts.balance}), 0)` })
-      .from(bankAccounts)
-      .where(eq(bankAccounts.userId, userId))
+    const [bankRow] = await db.execute<{ total: number }>(
+      sql`SELECT COALESCE(SUM(mba.balance), 0) AS total
+          FROM bank_accounts ba
+          LEFT JOIN mock_bank_accounts mba ON mba.iban = ba.iban
+          WHERE ba.user_id = ${userId}`
+    )
 
     const [investRow] = await db
       .select({ total: sql<number>`COALESCE(SUM(${investmentAssets.currentPrice} * ${investmentAssets.quantity}), 0)` })
@@ -68,7 +72,7 @@ export class DatabaseLiquidityService implements LiquidityService {
       .where(eq(nonLiquidAssets.userId, userId))
 
     return calcNetWorth(
-      Number(bankRow?.total  ?? 0),
+      Number((bankRow as { total: number } | undefined)?.total ?? 0),
       Number(investRow?.total ?? 0),
       Number(assetRow?.total  ?? 0),
     )
