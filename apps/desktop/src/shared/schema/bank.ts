@@ -1,4 +1,4 @@
-import { mysqlTable, varchar, double, timestamp } from 'drizzle-orm/mysql-core'
+import { mysqlTable, varchar, double, timestamp, uniqueIndex } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
@@ -21,12 +21,14 @@ export const bankAccounts = mysqlTable('bank_accounts', {
   id:        varchar('id',         { length: 32 }).primaryKey().$defaultFn(() => createId()),
   userId:    varchar('user_id',    { length: 32 }).notNull().default(''),
   bankName:  varchar('bank_name',  { length: 255 }).notNull(),
-  iban:      varchar('iban',       { length: 34 }).notNull().unique(),
+  iban:      varchar('iban',       { length: 34 }).notNull(),
   balance:   double('balance').notNull().default(0),
   currency:  varchar('currency',   { length: 3 }).notNull().default('EUR'),
   label:     varchar('label',      { length: 255 }),
   createdAt: timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
-})
+}, (table) => [
+  uniqueIndex('bank_accounts_user_iban_unique').on(table.userId, table.iban),
+])
 
 export const BankAccountSchema = z.object({
   id:       z.string(),
