@@ -113,7 +113,8 @@ export class DatabaseBankingService implements BankingService {
         label:    input.label ?? null,
       })
     } catch (err: unknown) {
-      if ((err as { errno?: number }).errno === 1062) {
+      const cause = (err as { cause?: { errno?: number } }).cause
+      if (cause?.errno === 1062 || (err as { errno?: number }).errno === 1062) {
         throw new Error('An account with this IBAN is already connected.')
       }
       throw err
