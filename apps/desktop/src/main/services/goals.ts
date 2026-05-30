@@ -13,6 +13,7 @@ export interface GoalsService {
   list(): Promise<Goal[]>
   delete(goalId: string): Promise<void>
   getSavingsPlan(goalId: string): Promise<SavingsGoal | null>
+  addSavings(goalId: string, amount: number): Promise<void>
   getSpending(goalId: string): Promise<number>
   // UC5 Alt Flow 2 – period-end sweep
   sweepExpiredGoals(): Promise<Array<{ name: string; period: string }>>
@@ -181,6 +182,17 @@ export class DatabaseGoalsService implements GoalsService {
       progress,
       recurring:      false,
     }
+  }
+
+  async addSavings(goalId: string, amount: number): Promise<void> {
+    const userId = this.authService.requireUserId()
+    const [row]  = await db.select({ id: savingsGoals.id, currentAmount: savingsGoals.currentAmount, targetAmount: savingsGoals.targetAmount })
+      .from(savingsGoals)
+      .where(and(eq(savingsGoals.id, goalId), eq(savingsGoals.userId, userId)))
+      .limit(1)
+    if (!row) throw new Error('Savings goal not found.')
+    const newAmount = Math.min(row.currentAmount + amount, row.targetAmount)
+    await db.update(savingsGoals).set({ currentAmount: newAmount }).where(eq(savingsGoals.id, goalId))
   }
 
   // ── UC11: Savings-plan obligation CRUD (obligations are standalone) ──────────

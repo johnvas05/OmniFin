@@ -185,6 +185,8 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
     }
   })
 
+  handle('goal:addSavings', (goalId, amount) => deps.goals.addSavings(goalId as string, amount as number))
+
   // ── Obligations (UC11) ────────────────────────────────────────────────────
   handle('obligation:create',  (data)           => deps.goals.createObligation(data))
   handle('obligation:list',    ()               => deps.goals.listObligations())

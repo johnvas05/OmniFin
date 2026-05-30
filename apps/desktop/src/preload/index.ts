@@ -78,6 +78,7 @@ const api = {
   'goal:spending':           ipc('goal:spending'),
   'goal:savingsPlan':        ipc('goal:savingsPlan'),
   'goal:sweepExpired':       ipc('goal:sweepExpired'),
+  'goal:addSavings':         ipc('goal:addSavings'),
 
   // ── Obligations (UC11) ────────────────────────────────────────────────
   'obligation:create':       ipc('obligation:create'),
