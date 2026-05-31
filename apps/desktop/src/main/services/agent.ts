@@ -176,6 +176,16 @@ function parseBulkExtraction(completion: OpenAI.Chat.Completions.ChatCompletion)
   return null
 }
 
+// ── Per-entity display field allowlists ──────────────────────────────────────
+
+const ENTITY_DISPLAY_KEYS: Record<string, string[]> = {
+  expense:    ['entityType', 'amount', 'currency', 'merchant', 'description', 'date', 'category'],
+  income:     ['entityType', 'amount', 'currency', 'merchant', 'description', 'date', 'category'],
+  goal:       ['entityType', 'name', 'goalType', 'amount', 'currency', 'date'],
+  investment: ['entityType', 'name', 'symbol', 'quantity', 'amount', 'currency', 'assetType'],
+  asset:      ['entityType', 'name', 'category', 'amount', 'currency', 'date'],
+}
+
 // ── Field validation ──────────────────────────────────────────────────────────
 
 function getMissingFields(entity: ExtractedEntity, action: string): string[] {
@@ -612,12 +622,16 @@ export class AgentService implements AgentServiceInterface {
       advice = typeof content === 'string' ? stripReasoning(content) : ''
     } catch { /* advice is optional */ }
 
-    const isDeleted = persistedId === 'deleted'
+    const isDeleted  = persistedId === 'deleted'
+    const allowKeys  = ENTITY_DISPLAY_KEYS[entity.entityType] ?? Object.keys(entity)
+    const displayData = Object.fromEntries(
+      Object.entries(entity).filter(([k, v]) => allowKeys.includes(k) && v !== null && v !== undefined && v !== 0),
+    )
     return {
       type:    'success',
       message: advice || (isDeleted ? 'Entry removed from your records.' : 'Saved to your records.'),
       data:    {
-        ...Object.fromEntries(Object.entries(entity).filter(([, v]) => v !== null && v !== undefined)),
+        ...displayData,
         _persisted: !isDeleted,
         _deleted:   isDeleted,
         ...(isDeleted ? {} : { _id: persistedId }),
