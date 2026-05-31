@@ -159,8 +159,9 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   handle('asset:vinLookup',  (vin) => deps.priceCheck.vinLookup(vin as string))
 
   // ── AI Agent ──────────────────────────────────────────────────────────────
-  handle('agent:process', (data) => deps.agent.process(data))
-  handle('agent:advise',  (data) => deps.agent.advise(data))
+  handle('agent:process',  (data) => deps.agent.process(data))
+  handle('agent:advise',   (data) => deps.agent.advise(data))
+  handle('agent:bulkCash', (data) => deps.agent.processBulkCash(data as { userInput: string }))
 
   // ── News ──────────────────────────────────────────────────────────────────
   handle('news:feed',            (tags)    => deps.news.getFeed(tags as string[] | undefined))

@@ -4,7 +4,7 @@ import type { AgentResponse } from '@shared/schema'
 // Holds the AI-agent conversation + wizard state so it survives tab switches
 // (the Agent page unmounts on navigation). Session-scoped: resets on app close.
 
-export type AgentAction = 'ADD' | 'DELETE' | 'ADVICE'
+export type AgentAction = 'ADD' | 'DELETE' | 'ADVICE' | 'CASH'
 export type AgentStep   = 'action' | 'entity' | 'input' | 'asset' | 'processing' | 'result'
 
 export interface AgentEntityType {

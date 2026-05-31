@@ -28,6 +28,7 @@ import type {
   AgentInput,
   AgentAdviceInput,
   AgentResponse,
+  BulkCashInput,
   NewsArticle,
   NewsPreference,
   Goal,
@@ -124,8 +125,9 @@ export type IpcAPI = {
   'asset:vinLookup':  (vin: string) => Promise<{ make: string; model: string; year: number } | null>
 
   // ── AI Agent (UC7) ─────────────────────────────────
-  'agent:process': (data: AgentInput) => Promise<AgentResponse>
-  'agent:advise':  (data: AgentAdviceInput) => Promise<AgentResponse>
+  'agent:process':  (data: AgentInput) => Promise<AgentResponse>
+  'agent:advise':   (data: AgentAdviceInput) => Promise<AgentResponse>
+  'agent:bulkCash': (data: BulkCashInput) => Promise<AgentResponse>
 
   // ── News Feed (UC3) ────────────────────────────────
   'news:feed':            (tags?: string[]) => Promise<NewsArticle[]>

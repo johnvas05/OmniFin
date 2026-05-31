@@ -191,6 +191,8 @@ export default function Agent(): React.JSX.Element {
     if (a === 'ADVICE') {
       setStep('asset')
       void loadAssets()
+    } else if (a === 'CASH') {
+      setStep('input')
     } else {
       setStep('entity')
     }
@@ -276,8 +278,25 @@ export default function Agent(): React.JSX.Element {
     }
   }
 
+  async function submitBulkCash() {
+    if (!userInput.trim()) return
+    setHistory((h) => [...h, { role: 'user', content: userInput.trim() }])
+    setUserInput('')
+    setStep('processing')
+    setIsProcessing(true)
+    try {
+      const response = await window.api['agent:bulkCash']({ userInput: userInput.trim() })
+      handleResponse(response)
+    } catch (err) {
+      handleError(err)
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
   async function submit() {
     if (action === 'ADVICE') return submitAdvice()
+    if (action === 'CASH')   return submitBulkCash()
     if (!action || !selectedEntity || !userInput.trim()) return
     const input: AgentInput = {
       action,
@@ -366,7 +385,8 @@ export default function Agent(): React.JSX.Element {
             </p>
             <div style={{ display: 'flex', gap: '1rem' }}>
               {([
-                { value: 'ADD',    icon: '➕',  color: 'var(--color-accent)',   desc: 'Record a new financial entry' },
+                { value: 'CASH',   icon: '💵',  color: 'var(--color-positive)', desc: 'Log cash expenses or income fast — type multiple at once' },
+                { value: 'ADD',    icon: '➕',  color: 'var(--color-accent)',   desc: 'Record a goal, investment, or asset' },
                 { value: 'DELETE', icon: '🗑️', color: 'var(--color-negative)', desc: 'Remove an existing entry' },
                 { value: 'ADVICE', icon: '💡',  color: 'var(--color-accent)',   desc: 'Get advice on an asset you own' },
               ] as { value: Action; icon: string; color: string; desc: string }[]).map((a) => (
@@ -494,17 +514,24 @@ export default function Agent(): React.JSX.Element {
         )}
 
         {/* Step 3: Natural language input */}
-        {step === 'input' && selectedEntity && (
+        {step === 'input' && (action === 'CASH' || selectedEntity) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{
               display: 'flex', alignItems: 'center', gap: '0.5rem',
               padding: '0.5rem 0.75rem', borderRadius: '0.375rem',
-              background: 'rgba(0,200,150,0.06)', border: '1px solid rgba(0,200,150,0.2)',
-              fontSize: '0.82rem', color: 'var(--color-accent)',
+              background: action === 'CASH' ? 'rgba(0,200,100,0.06)' : 'rgba(0,200,150,0.06)',
+              border: `1px solid ${action === 'CASH' ? 'rgba(0,200,100,0.2)' : 'rgba(0,200,150,0.2)'}`,
+              fontSize: '0.82rem', color: action === 'CASH' ? 'var(--color-positive)' : 'var(--color-accent)',
             }}>
-              <span>{action === 'ADD' ? '➕' : '🗑️'} {action}</span>
-              <span style={{ color: 'var(--color-border)' }}>·</span>
-              <span>{selectedEntity.icon} {selectedEntity.label}</span>
+              {action === 'CASH' ? (
+                <span>💵 Cash Entry — describe as many transactions as you like</span>
+              ) : (
+                <>
+                  <span>{action === 'ADD' ? '➕' : '🗑️'} {action}</span>
+                  <span style={{ color: 'var(--color-border)' }}>·</span>
+                  <span>{selectedEntity!.icon} {selectedEntity!.label}</span>
+                </>
+              )}
             </div>
             <textarea
               ref={textareaRef}
@@ -517,17 +544,19 @@ export default function Agent(): React.JSX.Element {
                 }
               }}
               placeholder={
-                action === 'ADD'
-                  ? selectedEntity.label === 'Expense'
-                    ? 'e.g. "I spent €45 at a supermarket yesterday"'
-                    : selectedEntity.label === 'Income'
-                    ? 'e.g. "Received €1200 salary for October"'
-                    : selectedEntity.label === 'Goal'
+                action === 'CASH'
+                  ? 'e.g. "coffee 3, lunch 12.50, bus 2, groceries 45 — all today"'
+                  : action === 'ADD'
+                  ? selectedEntity!.label === 'Goal'
                     ? 'e.g. "Save €5000 for a holiday by December"'
-                    : `Describe the ${selectedEntity.label.toLowerCase()} you want to add…`
-                  : `Describe the ${selectedEntity.label.toLowerCase()} you want to remove…`
+                    : selectedEntity!.label === 'Investment'
+                    ? 'e.g. "Bought 10 shares of Apple at €180 each"'
+                    : selectedEntity!.label === 'Asset'
+                    ? 'e.g. "My car, a 2020 Toyota Corolla, worth about €14000"'
+                    : `Describe the ${selectedEntity!.label.toLowerCase()} you want to add…`
+                  : `Describe the ${selectedEntity!.label.toLowerCase()} you want to remove…`
               }
-              rows={4}
+              rows={action === 'CASH' ? 3 : 4}
               style={{
                 width: '100%', padding: '0.75rem',
                 background: 'var(--color-bg)', border: '1px solid var(--color-border)',
@@ -539,13 +568,13 @@ export default function Agent(): React.JSX.Element {
               Press Ctrl+Enter to submit
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Button variant="ghost" size="sm" onClick={() => setStep('entity')}>← Back</Button>
+              <Button variant="ghost" size="sm" onClick={() => setStep(action === 'CASH' ? 'action' : 'entity')}>← Back</Button>
               <Button
                 variant="primary"
                 onClick={() => void submit()}
                 disabled={!userInput.trim()}
               >
-                Send to Agent →
+                {action === 'CASH' ? 'Save transactions →' : 'Send to Agent →'}
               </Button>
             </div>
           </div>
@@ -565,10 +594,12 @@ export default function Agent(): React.JSX.Element {
             {lastResponse.type === 'success' && (
               <>
                 {(() => {
-                  const d = lastResponse.data as Record<string, unknown> | undefined
+                  const d        = lastResponse.data as Record<string, unknown> | undefined
                   const persisted = d?.['_persisted'] === true
                   const deleted   = d?.['_deleted']   === true
                   const advice    = d?.['_advice']    === true
+                  const bulk      = d?.['_bulk']      === true
+                  const count     = bulk ? Number(d?.['count'] ?? 0) : 0
                   return (
                     <div style={{
                       display: 'flex', alignItems: 'center', gap: '0.5rem',
@@ -578,6 +609,8 @@ export default function Agent(): React.JSX.Element {
                     }}>
                       {advice
                         ? `💡 Advice on ${String(d?.['_asset'] ?? 'your asset')}`
+                        : bulk
+                        ? `✓ ${count} cash transaction${count !== 1 ? 's' : ''} saved`
                         : persisted
                         ? '✓ Saved to your financial records'
                         : deleted
@@ -587,27 +620,54 @@ export default function Agent(): React.JSX.Element {
                   )
                 })()}
                 {lastResponse.data && typeof lastResponse.data === 'object'
-                  && (lastResponse.data as Record<string, unknown>)['_advice'] !== true && (
-                  <div style={{
-                    background: 'var(--color-bg)', border: '1px solid var(--color-border)',
-                    borderRadius: '0.5rem', padding: '0.85rem',
-                    fontSize: '0.8rem', color: 'var(--color-muted)',
-                  }}>
-                    <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '0.5rem', fontSize: '0.82rem' }}>
-                      Extracted Data
-                    </div>
-                    {Object.entries(lastResponse.data as Record<string, unknown>)
-                      .filter(([k, v]) => v !== null && v !== undefined && !k.startsWith('_'))
-                      .map(([k, v]) => (
-                        <div key={k} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.2rem' }}>
-                          <span style={{ fontWeight: 500, minWidth: 90, color: 'var(--color-muted)' }}>
-                            {k.replace(/([A-Z])/g, ' $1').toLowerCase()}:
-                          </span>
-                          <span style={{ color: 'var(--color-text)' }}>{String(v)}</span>
+                  && (lastResponse.data as Record<string, unknown>)['_advice'] !== true && (() => {
+                    const d    = lastResponse.data as Record<string, unknown>
+                    const bulk = d['_bulk'] === true
+                    if (bulk) {
+                      const txs = (d['transactions'] as { type: string; amount: number; description?: string | null; date?: string | null }[]) ?? []
+                      return txs.length > 0 ? (
+                        <div style={{
+                          background: 'var(--color-bg)', border: '1px solid var(--color-border)',
+                          borderRadius: '0.5rem', overflow: 'hidden',
+                        }}>
+                          {txs.map((t, i) => (
+                            <div key={i} style={{
+                              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                              padding: '0.5rem 0.85rem',
+                              borderBottom: i < txs.length - 1 ? '1px solid var(--color-border)' : 'none',
+                              fontSize: '0.82rem',
+                            }}>
+                              <span style={{ color: 'var(--color-muted)' }}>{t.description ?? '—'}</span>
+                              <span style={{ fontWeight: 600, color: t.type === 'expense' ? 'var(--color-negative)' : 'var(--color-positive)' }}>
+                                {t.type === 'expense' ? '−' : '+'}€{Math.abs(t.amount).toFixed(2)}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                  </div>
-                )}
+                      ) : null
+                    }
+                    return (
+                      <div style={{
+                        background: 'var(--color-bg)', border: '1px solid var(--color-border)',
+                        borderRadius: '0.5rem', padding: '0.85rem',
+                        fontSize: '0.8rem', color: 'var(--color-muted)',
+                      }}>
+                        <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '0.5rem', fontSize: '0.82rem' }}>
+                          Extracted Data
+                        </div>
+                        {Object.entries(d)
+                          .filter(([k, v]) => v !== null && v !== undefined && !k.startsWith('_'))
+                          .map(([k, v]) => (
+                            <div key={k} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.2rem' }}>
+                              <span style={{ fontWeight: 500, minWidth: 90, color: 'var(--color-muted)' }}>
+                                {k.replace(/([A-Z])/g, ' $1').toLowerCase()}:
+                              </span>
+                              <span style={{ color: 'var(--color-text)' }}>{String(v)}</span>
+                            </div>
+                          ))}
+                      </div>
+                    )
+                  })()}
               </>
             )}
 
@@ -641,6 +701,7 @@ export default function Agent(): React.JSX.Element {
                   setStep(action === 'ADVICE' ? 'asset' : 'input')
                   setLastResponse(null)
                   setHistory((h) => h.slice(0, -1))
+                  if (action === 'CASH') setUserInput('')
                 }}
               >
                 ← Try again
