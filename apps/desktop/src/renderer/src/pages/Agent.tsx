@@ -2,9 +2,23 @@ import React, { useState, useRef, useEffect } from 'react'
 import Spinner from '../components/ui/Spinner'
 import Button from '../components/ui/Button'
 import type { AgentInput, AgentResponse } from '@shared/schema'
+import {
+  useAgentStore,
+  type AgentAction as Action,
+  type AgentEntityType as EntityType,
+  type AdvisableAsset,
+  type HistoryEntry,
+  type AgentStep as Step,
+} from '../stores/agentStore'
 
-type Action     = 'ADD' | 'DELETE'
-type EntityType = { value: string; label: string; icon: string }
+const NL_CATEGORY_ICONS: Record<string, string> = {
+  'Vehicle':     '🚗',
+  'Real Estate': '🏠',
+  'Jewelry':     '💎',
+  'Art':         '🎨',
+  'Electronics': '💻',
+  'Other':       '📦',
+}
 
 const ENTITY_TYPES: EntityType[] = [
   { value: 'expense',       label: 'Expense',       icon: '💸' },
@@ -22,15 +36,6 @@ const ENTITY_TYPES_DELETE: EntityType[] = [
   { value: 'investment', label: 'Investment', icon: '📊' },
   { value: 'asset',      label: 'Asset',      icon: '🏠' },
 ]
-
-type Step = 'action' | 'entity' | 'input' | 'processing' | 'result'
-
-interface HistoryEntry {
-  role: 'user' | 'agent'
-  content: string
-  data?: unknown
-  type?: AgentResponse['type']
-}
 
 function ChatBubble({ entry }: { entry: HistoryEntry }) {
   const isUser = entry.role === 'user'
@@ -77,13 +82,20 @@ function ChatBubble({ entry }: { entry: HistoryEntry }) {
 }
 
 function StepHeader({ step, action, entityLabel }: { step: Step; action: Action | null; entityLabel: string | null }) {
-  const steps: { key: Step; label: string }[] = [
-    { key: 'action', label: 'Action' },
-    { key: 'entity', label: 'Category' },
-    { key: 'input',  label: 'Describe' },
-    { key: 'result', label: 'Result' },
-  ]
-  const active = steps.findIndex((s) => s.key === step || (step === 'processing' && s.key === 'input'))
+  const steps: { key: Step; label: string }[] = action === 'ADVICE'
+    ? [
+        { key: 'action', label: 'Action' },
+        { key: 'asset',  label: 'Asset' },
+        { key: 'result', label: 'Result' },
+      ]
+    : [
+        { key: 'action', label: 'Action' },
+        { key: 'entity', label: 'Category' },
+        { key: 'input',  label: 'Describe' },
+        { key: 'result', label: 'Result' },
+      ]
+  const inputKey = action === 'ADVICE' ? 'asset' : 'input'
+  const active = steps.findIndex((s) => s.key === step || (step === 'processing' && s.key === inputKey))
 
   return (
     <div style={{ display: 'flex', gap: 0, marginBottom: '1.5rem' }}>
@@ -133,13 +145,23 @@ function StepHeader({ step, action, entityLabel }: { step: Step; action: Action 
 }
 
 export default function Agent(): React.JSX.Element {
-  const [step,           setStep]           = useState<Step>('action')
-  const [action,         setAction]         = useState<Action | null>(null)
-  const [selectedEntity, setSelectedEntity] = useState<EntityType | null>(null)
-  const [userInput,      setUserInput]      = useState('')
-  const [history,        setHistory]        = useState<HistoryEntry[]>([])
-  const [lastResponse,   setLastResponse]   = useState<AgentResponse | null>(null)
-  const [isProcessing,   setIsProcessing]   = useState(false)
+  // Conversation + wizard state lives in a Zustand store so it survives tab
+  // switches (this page unmounts on navigation). Session-scoped only.
+  const {
+    step,           setStep,
+    action,         setAction,
+    selectedEntity, setSelectedEntity,
+    selectedAsset,  setSelectedAsset,
+    userInput,      setUserInput,
+    history,        setHistory,
+    lastResponse,   setLastResponse,
+    isProcessing,   setIsProcessing,
+    resetWizard,
+  } = useAgentStore()
+
+  // Transient (re-fetched on demand) — no need to persist the asset list.
+  const [assets,        setAssets]        = useState<AdvisableAsset[]>([])
+  const [assetsLoading, setAssetsLoading] = useState(false)
   const textareaRef  = useRef<HTMLTextAreaElement>(null)
   const bottomRef    = useRef<HTMLDivElement>(null)
 
@@ -147,22 +169,31 @@ export default function Agent(): React.JSX.Element {
     if (step === 'input') textareaRef.current?.focus()
   }, [step])
 
+  // Re-hydrate the asset list if we return to the asset step after a tab switch
+  // (the list itself is transient and not persisted in the store).
+  useEffect(() => {
+    if (action === 'ADVICE' && step === 'asset' && assets.length === 0 && !assetsLoading) {
+      void loadAssets()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, action])
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [history, step])
 
   function reset() {
-    setStep('action')
-    setAction(null)
-    setSelectedEntity(null)
-    setUserInput('')
-    setLastResponse(null)
-    setIsProcessing(false)
+    resetWizard()
   }
 
   function pickAction(a: Action) {
     setAction(a)
-    setStep('entity')
+    if (a === 'ADVICE') {
+      setStep('asset')
+      void loadAssets()
+    } else {
+      setStep('entity')
+    }
   }
 
   function pickEntity(e: EntityType) {
@@ -170,7 +201,83 @@ export default function Agent(): React.JSX.Element {
     setStep('input')
   }
 
+  async function loadAssets() {
+    setAssetsLoading(true)
+    try {
+      const [nl, portfolios] = await Promise.all([
+        window.api['asset:list'](),
+        window.api['portfolio:list'](),
+      ])
+      const invLists = await Promise.all(portfolios.map((p) => window.api['portfolio:assets'](p.id)))
+      const combined: AdvisableAsset[] = [
+        ...invLists.flat().map((a) => ({
+          assetKind: 'investment' as const,
+          id:        a.id,
+          label:     `${a.name} (${a.symbol})`,
+          sub:       `${a.quantity} × €${a.currentPrice.toFixed(2)} · ${a.assetType}`,
+          icon:      '📊',
+        })),
+        ...nl.map((a) => ({
+          assetKind: 'non_liquid' as const,
+          id:        a.id,
+          label:     a.name,
+          sub:       `${a.category} · €${a.estimatedValue.toFixed(2)}`,
+          icon:      NL_CATEGORY_ICONS[a.category] ?? '📦',
+        })),
+      ]
+      setAssets(combined)
+    } catch (err) {
+      console.error(err)
+      setAssets([])
+    } finally {
+      setAssetsLoading(false)
+    }
+  }
+
+  // Shared response handling for both process() and advise().
+  function handleResponse(response: AgentResponse) {
+    setLastResponse(response)
+    setHistory((h) => [...h, {
+      role:    'agent',
+      content: response.message,
+      type:    response.type,
+      data:    response.type === 'success' ? response.data : undefined,
+    }])
+    setStep('result')
+  }
+
+  function handleError(err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Unexpected error — please try again.'
+    setHistory((h) => [...h, { role: 'agent', content: msg, type: 'error' }])
+    setStep('result')
+  }
+
+  async function submitAdvice() {
+    if (!selectedAsset) return
+    const question = userInput.trim()
+    setHistory((h) => [...h, {
+      role:    'user',
+      content: `Advice on ${selectedAsset.label}${question ? `: "${question}"` : ''}`,
+    }])
+    setUserInput('')
+    setStep('processing')
+    setIsProcessing(true)
+    try {
+      const response = await window.api['agent:advise']({
+        assetKind: selectedAsset.assetKind,
+        assetId:   selectedAsset.id,
+        question:  question || undefined,
+      })
+      handleResponse(response)
+    } catch (err) {
+      handleError(err)
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
   async function submit() {
+    if (action === 'ADVICE') return submitAdvice()
     if (!action || !selectedEntity || !userInput.trim()) return
     const input: AgentInput = {
       action,
@@ -178,31 +285,19 @@ export default function Agent(): React.JSX.Element {
       userInput:  userInput.trim(),
     }
 
-    const userMsg: HistoryEntry = {
+    setHistory((h) => [...h, {
       role:    'user',
       content: `${action} ${selectedEntity.label}: "${userInput.trim()}"`,
-    }
-    setHistory((h) => [...h, userMsg])
+    }])
     setUserInput('')
     setStep('processing')
     setIsProcessing(true)
 
     try {
       const response = await window.api['agent:process'](input)
-      setLastResponse(response)
-
-      const agentMsg: HistoryEntry = {
-        role:    'agent',
-        content: response.message,
-        type:    response.type,
-        data:    response.type === 'success' ? response.data : undefined,
-      }
-      setHistory((h) => [...h, agentMsg])
-      setStep('result')
+      handleResponse(response)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unexpected error — please try again.'
-      setHistory((h) => [...h, { role: 'agent', content: msg, type: 'error' }])
-      setStep('result')
+      handleError(err)
     } finally {
       setIsProcessing(false)
     }
@@ -270,10 +365,14 @@ export default function Agent(): React.JSX.Element {
               What would you like to do?
             </p>
             <div style={{ display: 'flex', gap: '1rem' }}>
-              {(['ADD', 'DELETE'] as Action[]).map((a) => (
+              {([
+                { value: 'ADD',    icon: '➕',  color: 'var(--color-accent)',   desc: 'Record a new financial entry' },
+                { value: 'DELETE', icon: '🗑️', color: 'var(--color-negative)', desc: 'Remove an existing entry' },
+                { value: 'ADVICE', icon: '💡',  color: 'var(--color-accent)',   desc: 'Get advice on an asset you own' },
+              ] as { value: Action; icon: string; color: string; desc: string }[]).map((a) => (
                 <button
-                  key={a}
-                  onClick={() => pickAction(a)}
+                  key={a.value}
+                  onClick={() => pickAction(a.value)}
                   style={{
                     flex: 1, padding: '1.5rem 1rem',
                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem',
@@ -284,10 +383,10 @@ export default function Agent(): React.JSX.Element {
                   onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-accent)' }}
                   onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)' }}
                 >
-                  <span style={{ fontSize: '2rem' }}>{a === 'ADD' ? '➕' : '🗑️'}</span>
-                  <span style={{ fontWeight: 700, fontSize: '1rem', color: a === 'ADD' ? 'var(--color-accent)' : 'var(--color-negative)' }}>{a}</span>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--color-muted)' }}>
-                    {a === 'ADD' ? 'Record a new financial entry' : 'Remove an existing entry'}
+                  <span style={{ fontSize: '2rem' }}>{a.icon}</span>
+                  <span style={{ fontWeight: 700, fontSize: '1rem', color: a.color }}>{a.value}</span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--color-muted)', textAlign: 'center' }}>
+                    {a.desc}
                   </span>
                 </button>
               ))}
@@ -322,6 +421,75 @@ export default function Agent(): React.JSX.Element {
               ))}
             </div>
             <Button variant="ghost" size="sm" onClick={() => setStep('action')}>← Back</Button>
+          </div>
+        )}
+
+        {/* Step (advice): Asset selection */}
+        {step === 'asset' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--color-muted)', textAlign: 'center' }}>
+              Which asset would you like advice on?
+            </p>
+
+            {assetsLoading ? (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '1.5rem' }}>
+                <Spinner size={24} />
+              </div>
+            ) : assets.length === 0 ? (
+              <div style={{ textAlign: 'center', color: 'var(--color-muted)', fontSize: '0.85rem', padding: '1rem' }}>
+                You don&apos;t have any investments or assets yet. Add some first, then come back for advice.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: 280, overflowY: 'auto' }}>
+                {assets.map((a) => {
+                  const selected = selectedAsset?.id === a.id && selectedAsset?.assetKind === a.assetKind
+                  return (
+                    <button
+                      key={`${a.assetKind}-${a.id}`}
+                      onClick={() => setSelectedAsset(a)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: '0.75rem', textAlign: 'left',
+                        padding: '0.7rem 0.85rem', borderRadius: '0.5rem', cursor: 'pointer', fontFamily: 'inherit',
+                        background: selected ? 'rgba(0,200,150,0.08)' : 'var(--color-bg)',
+                        border: `2px solid ${selected ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                        transition: 'border-color 0.15s',
+                      }}
+                      onMouseEnter={(el) => { if (!selected) el.currentTarget.style.borderColor = 'var(--color-accent)' }}
+                      onMouseLeave={(el) => { if (!selected) el.currentTarget.style.borderColor = 'var(--color-border)' }}
+                    >
+                      <span style={{ fontSize: '1.4rem' }}>{a.icon}</span>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem', minWidth: 0 }}>
+                        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--color-text)' }}>{a.label}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>{a.sub}</span>
+                      </span>
+                      <span style={{ marginLeft: 'auto', fontSize: '0.68rem', color: 'var(--color-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                        {a.assetKind === 'investment' ? 'Investment' : 'Asset'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            <textarea
+              value={userInput}
+              onChange={(e) => setUserInput(e.target.value)}
+              placeholder="Optional: ask a specific question, e.g. “Should I sell this?”"
+              rows={2}
+              style={{
+                width: '100%', padding: '0.75rem',
+                background: 'var(--color-bg)', border: '1px solid var(--color-border)',
+                borderRadius: '0.5rem', color: 'var(--color-text)', fontSize: '0.875rem',
+                resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.55, boxSizing: 'border-box',
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Button variant="ghost" size="sm" onClick={() => setStep('action')}>← Back</Button>
+              <Button variant="primary" onClick={() => void submit()} disabled={!selectedAsset}>
+                Get advice →
+              </Button>
+            </div>
           </div>
         )}
 
@@ -400,6 +568,7 @@ export default function Agent(): React.JSX.Element {
                   const d = lastResponse.data as Record<string, unknown> | undefined
                   const persisted = d?.['_persisted'] === true
                   const deleted   = d?.['_deleted']   === true
+                  const advice    = d?.['_advice']    === true
                   return (
                     <div style={{
                       display: 'flex', alignItems: 'center', gap: '0.5rem',
@@ -407,7 +576,9 @@ export default function Agent(): React.JSX.Element {
                       background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)',
                       color: 'var(--color-positive)', fontSize: '0.875rem', fontWeight: 600,
                     }}>
-                      {persisted
+                      {advice
+                        ? `💡 Advice on ${String(d?.['_asset'] ?? 'your asset')}`
+                        : persisted
                         ? '✓ Saved to your financial records'
                         : deleted
                         ? '✓ Entry removed from your records'
@@ -415,7 +586,8 @@ export default function Agent(): React.JSX.Element {
                     </div>
                   )
                 })()}
-                {lastResponse.data && typeof lastResponse.data === 'object' && (
+                {lastResponse.data && typeof lastResponse.data === 'object'
+                  && (lastResponse.data as Record<string, unknown>)['_advice'] !== true && (
                   <div style={{
                     background: 'var(--color-bg)', border: '1px solid var(--color-border)',
                     borderRadius: '0.5rem', padding: '0.85rem',
@@ -466,7 +638,7 @@ export default function Agent(): React.JSX.Element {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  setStep('input')
+                  setStep(action === 'ADVICE' ? 'asset' : 'input')
                   setLastResponse(null)
                   setHistory((h) => h.slice(0, -1))
                 }}

@@ -26,6 +26,7 @@ import type {
   PriceComparison,
   PriceCheckInput,
   AgentInput,
+  AgentAdviceInput,
   AgentResponse,
   NewsArticle,
   NewsPreference,
@@ -122,6 +123,7 @@ export type IpcAPI = {
 
   // ── AI Agent (UC7) ─────────────────────────────────
   'agent:process': (data: AgentInput) => Promise<AgentResponse>
+  'agent:advise':  (data: AgentAdviceInput) => Promise<AgentResponse>
 
   // ── News Feed (UC3) ────────────────────────────────
   'news:feed':            (tags?: string[]) => Promise<NewsArticle[]>

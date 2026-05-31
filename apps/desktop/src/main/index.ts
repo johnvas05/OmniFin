@@ -24,7 +24,7 @@ import { DatabaseSupportService }   from './services/support'
 
 // ── Non-DB services ──────────────────────────────────────────────────────────
 // UC3 News        — fed by Finnhub API; MockNewsService is the offline fallback.
-// UC7 Agent       — Anthropic-backed when ANTHROPIC_API_KEY is set; mock otherwise.
+// UC7 Agent       — OpenRouter-backed (free NVIDIA model) when OPENROUTER_API_KEY is set; mock otherwise.
 // UC8 Forecasting — procedural; reads real balances via DatabaseBankingService.
 // UC4 Price check — procedural (synthetic comparisons).
 import { MockBankApiService }                               from './services/mockBankApi'
@@ -37,8 +37,8 @@ import { RealPriceCheckService }                            from './services/rea
 import { ReportExportService }                              from './services/export'
 
 const env = {
-  anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
-  finnhubApiKey:   process.env['FINNHUB_API_KEY'],
+  openrouterApiKey: process.env['OPENROUTER_API_KEY'],
+  finnhubApiKey:    process.env['FINNHUB_API_KEY'],
 }
 
 function createWindow(): void {
@@ -127,7 +127,7 @@ app.whenReady().then(async () => {
     console.log('[services] assets    = DB')
     console.log('[services] support   = DB')
     console.log('[services] news      =', env.finnhubApiKey   ? 'Finnhub' : 'mock')
-    console.log('[services] agent     =', env.anthropicApiKey ? 'REAL'    : 'mock')
+    console.log('[services] agent     =', env.openrouterApiKey ? 'OpenRouter' : 'mock')
     console.log('[services] brokerage = Alpaca + Trading212 + Binance (real) + mock fallback')
     console.log('[services] priceCheck= NHTSA depreciation (real) + AutoScout24 links')
   }
@@ -137,7 +137,7 @@ app.whenReady().then(async () => {
     banking,
     portfolio,
     groups:     new DatabaseGroupService(banking, auth),
-    agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey, auth) : new MockAgentService(),
+    agent:      env.openrouterApiKey ? new AgentService(env.openrouterApiKey, auth) : new MockAgentService(),
     news:       new DatabaseNewsService(
                   env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
                   auth,
