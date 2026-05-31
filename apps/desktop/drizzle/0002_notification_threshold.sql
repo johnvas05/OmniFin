@@ -1,0 +1,1 @@
+ALTER TABLE `expense_goals` ADD `notification_threshold` int NOT NULL DEFAULT 80;

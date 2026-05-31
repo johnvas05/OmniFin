@@ -42,5 +42,10 @@ export function useGoals() {
     removeGoal(goalId)
   }
 
-  return { goals, spending, isLoading, create, deleteGoal }
+  async function reloadGoals(): Promise<void> {
+    const list = await window.api['goal:list']()
+    setGoals(list.map(convertGoalDates))
+  }
+
+  return { goals, spending, isLoading, create, deleteGoal, reloadGoals }
 }

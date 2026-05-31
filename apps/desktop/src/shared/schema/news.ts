@@ -3,8 +3,9 @@ import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
 export const newsPreferences = mysqlTable('news_preferences', {
-  id:        varchar('id',   { length: 32 }).primaryKey().$defaultFn(() => createId()),
-  tags:      varchar('tags', { length: 2048 }).notNull().default('[]'),
+  id:        varchar('id',      { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:    varchar('user_id', { length: 32 }).notNull().default(''),
+  tags:      varchar('tags',    { length: 2048 }).notNull().default('[]'),
   updatedAt: timestamp('updated_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 

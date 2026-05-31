@@ -1,40 +1,99 @@
+import { and, eq, gte, inArray, sql } from 'drizzle-orm'
+import { db } from '../database'
+import { bankAccounts } from '../../shared/schema/bank'
+import { transactions } from '../../shared/schema/transaction'
+import { investmentAssets, portfolios } from '../../shared/schema/portfolio'
+import { nonLiquidAssets } from '../../shared/schema/asset'
 import type { ForecastPoint } from '../../shared/schema'
-import type { BankingService } from './banking'
+import { buildForecastPoints, calcNetWorth } from './liquidityCalc'
+import type { AuthService } from './auth'
 
 export interface LiquidityService {
   forecast(period: '1w' | '1m' | '1y'): Promise<ForecastPoint[]>
   getNetWorth(): Promise<number>
 }
 
-export class MockLiquidityService implements LiquidityService {
-  constructor(private readonly banking: BankingService) {}
+export class DatabaseLiquidityService implements LiquidityService {
+  constructor(private authService: AuthService) {}
 
   async forecast(period: '1w' | '1m' | '1y'): Promise<ForecastPoint[]> {
-    const totalBalance = await this.banking.getTotalBalance()
-    const now          = new Date()
-    const points: ForecastPoint[] = []
+    const userId = this.authService.requireUserId()
 
-    const steps = period === '1w' ? 7 : period === '1m' ? 30 : 12
-    const stepMs =
-      period === '1w'
-        ? 86_400_000          // 1 day
-        : period === '1m'
-        ? 86_400_000          // 1 day
-        : 30 * 86_400_000     // ~1 month
+    const [balRow] = await db.execute<{ total: number }>(
+      sql`SELECT COALESCE(SUM(mba.balance), 0) AS total
+          FROM bank_accounts ba
+          LEFT JOIN mock_bank_accounts mba ON mba.iban = ba.iban
+          WHERE ba.user_id = ${userId}`
+    )
+    const currentBalance = Number((balRow as { total: number } | undefined)?.total ?? 0)
 
-    let balance = totalBalance
-    for (let i = 0; i <= steps; i++) {
-      const date = new Date(now.getTime() + i * stepMs)
-      // Simple model: random ±2% daily noise + -50/month recurring expenses
-      const noise = (Math.random() - 0.52) * balance * 0.02
-      balance = Math.round((balance + noise) * 100) / 100
-      points.push({ date, balance })
+    const since = new Date()
+    since.setDate(since.getDate() - 90)
+
+    // Get user's account IDs for transaction filtering
+    const userAccounts = await db
+      .select({ id: bankAccounts.id })
+      .from(bankAccounts)
+      .where(eq(bankAccounts.userId, userId))
+
+    let totalFlow90 = 0
+    if (userAccounts.length > 0) {
+      const accountIds = userAccounts.map((a) => a.id)
+      const [flowRow] = await db
+        .select({ total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)` })
+        .from(transactions)
+        .where(and(inArray(transactions.accountId, accountIds), gte(transactions.date, since)))
+      totalFlow90 = Number(flowRow?.total ?? 0)
     }
+    const avgDailyFlow = totalFlow90 / 90
 
+    return buildForecastPoints(currentBalance, avgDailyFlow, period) as ForecastPoint[]
+  }
+
+  async getNetWorth(): Promise<number> {
+    const userId = this.authService.requireUserId()
+
+    const [bankRow] = await db.execute<{ total: number }>(
+      sql`SELECT COALESCE(SUM(mba.balance), 0) AS total
+          FROM bank_accounts ba
+          LEFT JOIN mock_bank_accounts mba ON mba.iban = ba.iban
+          WHERE ba.user_id = ${userId}`
+    )
+
+    const [investRow] = await db
+      .select({ total: sql<number>`COALESCE(SUM(${investmentAssets.currentPrice} * ${investmentAssets.quantity}), 0)` })
+      .from(investmentAssets)
+      .innerJoin(portfolios, eq(investmentAssets.portfolioId, portfolios.id))
+      .where(eq(portfolios.userId, userId))
+
+    const [assetRow] = await db
+      .select({ total: sql<number>`COALESCE(SUM(${nonLiquidAssets.estimatedValue}), 0)` })
+      .from(nonLiquidAssets)
+      .where(eq(nonLiquidAssets.userId, userId))
+
+    return calcNetWorth(
+      Number((bankRow as { total: number } | undefined)?.total ?? 0),
+      Number(investRow?.total ?? 0),
+      Number(assetRow?.total  ?? 0),
+    )
+  }
+}
+
+// Kept as offline fallback (no DB connection)
+export class MockLiquidityService implements LiquidityService {
+  async forecast(period: '1w' | '1m' | '1y'): Promise<ForecastPoint[]> {
+    const now    = new Date()
+    const steps  = period === '1w' ? 7 : period === '1m' ? 30 : 12
+    const stepMs = period === '1y' ? 30 * 86_400_000 : 86_400_000
+    const points: ForecastPoint[] = []
+    let balance = 0
+    for (let i = 0; i <= steps; i++) {
+      points.push({ date: new Date(now.getTime() + i * stepMs), balance })
+    }
     return points
   }
 
   async getNetWorth(): Promise<number> {
-    return this.banking.getTotalBalance()
+    return 0
   }
 }

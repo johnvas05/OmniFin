@@ -23,15 +23,36 @@ export function usePortfolio() {
     setAssets(a)
   }
 
-  const connect = async (input: ConnectPortfolioInput): Promise<void> => {
+  const connect = async (input: ConnectPortfolioInput) => {
     const portfolio = await window.api['portfolio:connect'](input)
     addPortfolio(portfolio)
+    return portfolio
   }
+
+  const lookup = (platform: string, username: string, password: string) =>
+    window.api['portfolio:lookup'](platform, username, password)
 
   const connectWallet = async (address: string, chain: string): Promise<void> => {
     const portfolio = await window.api['portfolio:connectWallet'](address, chain)
     addPortfolio(portfolio)
   }
 
-  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, connectWallet }
+  const deletePortfolio = async (portfolioId: string): Promise<void> => {
+    await window.api['portfolio:delete'](portfolioId)
+    const ps = await window.api['portfolio:list']()
+    setPortfolios(ps)
+    if (selectedPortfolioId === portfolioId) {
+      selectPortfolio(ps[0]?.id ?? null)
+      setAssets(ps.length > 0 ? await window.api['portfolio:assets'](ps[0]!.id) : [])
+    }
+  }
+
+  const refreshPrices = async (portfolioId: string): Promise<void> => {
+    const updated = await window.api['portfolio:refreshPrices'](portfolioId)
+    setAssets(updated)
+    const ps = await window.api['portfolio:list']()
+    setPortfolios(ps)
+  }
+
+  return { portfolios, assets, selectedPortfolioId, isLoading, loadAssets, connect, lookup, connectWallet, deletePortfolio, refreshPrices }
 }

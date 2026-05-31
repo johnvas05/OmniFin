@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const portfolios = mysqlTable('portfolios', {
   id:         varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:     varchar('user_id',  { length: 32 }).notNull().default(''),
   name:       varchar('name',     { length: 255 }).notNull(),
   platform:   varchar('platform', { length: 255 }).notNull(),
   type:       mysqlEnum('type', ['brokerage', 'crypto']).notNull().default('brokerage'),
@@ -46,10 +47,34 @@ export const AssetSchema = z.object({
 
 export const ConnectPortfolioInput = z.object({
   platform: z.string().min(1),
-  type:     z.enum(['brokerage', 'crypto']),
-  name:     z.string().min(1),
+  username: z.string().min(1),
+  password: z.string().default(''),   // empty for single-key platforms (Trading 212)
+  label:    z.string().optional(),
+})
+
+export const PortfolioLookupResult = z.object({
+  portfolioName: z.string(),
+  currency:      z.string(),
+  holdings:      z.array(z.object({
+    ticker:       z.string(),
+    name:         z.string(),
+    quantity:     z.number(),
+    currentPrice: z.number(),
+    currency:     z.string(),
+    assetType:    z.enum(['stock', 'etf', 'bond', 'crypto', 'other']),
+  })),
 })
 
 export type Portfolio = z.infer<typeof PortfolioSchema>
 export type Asset = z.infer<typeof AssetSchema>
 export type ConnectPortfolioInput = z.infer<typeof ConnectPortfolioInput>
+export type PortfolioLookupResult = z.infer<typeof PortfolioLookupResult>
+
+// ── Per-asset insight (UC8 alt-flow 1 — price chart + risk drill-down) ────────
+export type AssetPricePoint = { date: Date; price: number }
+export type AssetInsight = {
+  history:       AssetPricePoint[]
+  risk:          'low' | 'medium' | 'high'
+  changePct:     number
+  volatilityPct: number
+}

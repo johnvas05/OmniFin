@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 export const nonLiquidAssets = mysqlTable('non_liquid_assets', {
   id:              varchar('id',       { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:          varchar('user_id',  { length: 32 }).notNull().default(''),
   name:            varchar('name',     { length: 255 }).notNull(),
   category:        varchar('category', { length: 64 }).notNull(),
   estimatedValue:  double('estimated_value').notNull(),
@@ -43,9 +44,15 @@ export const PriceComparisonSchema = z.object({
   delta:          z.number(),
   deltaPercent:   z.number(),
   isOutOfRange:   z.boolean(),
+  marketUrl:      z.string().optional(),
+})
+
+export const UpdateAssetInput = z.object({
+  estimatedValue: z.number().positive(),
 })
 
 export type NonLiquidAsset = z.infer<typeof NonLiquidAssetSchema>
 export type AddAssetInput = z.infer<typeof AddAssetInput>
 export type PriceCheckInput = z.infer<typeof PriceCheckInput>
 export type PriceComparison = z.infer<typeof PriceComparisonSchema>
+export type UpdateAssetInput = z.infer<typeof UpdateAssetInput>

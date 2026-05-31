@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useCallback } from 'react'
 import { useTransactionStore } from '../stores/transactionStore'
 import type { AssignCategoryInput, CreateCategoryInput, Category, Transaction } from '@shared/schema'
 
@@ -48,6 +48,17 @@ export function useTransactions(accountId: string | null) {
       })
   }, [accountId, setTransactions, setLoading])
 
+  const reload = useCallback(async (): Promise<void> => {
+    if (!accountId) return
+    setLoading(true)
+    try {
+      const txns = await window.api['bank:transactions'](accountId)
+      setTransactions(normalizeDates(txns))
+    } finally {
+      setLoading(false)
+    }
+  }, [accountId, setTransactions, setLoading])
+
   async function assignCategory(input: AssignCategoryInput): Promise<void> {
     await window.api['category:assign'](input)
     if (input.bulkByMerchant) {
@@ -82,5 +93,5 @@ export function useTransactions(accountId: string | null) {
     return cat
   }
 
-  return { transactions, categories, isLoading, assignCategory, confirmAutoCategory, bulkReassign, createCategory }
+  return { transactions, categories, isLoading, reload, assignCategory, confirmAutoCategory, bulkReassign, createCategory }
 }

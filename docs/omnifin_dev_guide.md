@@ -2,7 +2,7 @@
 
 > **Who this is for:** The 6-person team building OmniFin. Follow these phases in order. Each phase ends with a checkpoint you can verify before moving on.
 
-> ⚠️ **This guide describes the original build phases (SQLite + Mock-then-Real swap pattern).** The current codebase has since migrated to **MariaDB (Docker)** and a **single-file-per-service** layout — every domain has one `src/main/services/<feature>.ts` exporting an interface + `Database<Feature>Service`. There are no `bankingDb.ts` / `groupCalc.ts` / `Mock*Service` swap classes anymore, and no `USE_REAL_*` env flags. For the current architecture see `docs/technicalReference.md` and `docs/HANDOFF.md`; for the current changelog see `docs/projectStage.md`. The phase ordering and overall workflow below are still useful as a build narrative.
+> ⚠️ **This guide describes the original build phases (SQLite + Mock-then-Real swap pattern).** The current codebase has since migrated to **MariaDB (Docker)** and a **single-file-per-service** layout — every domain has one `src/main/services/<feature>.ts` exporting an interface + `Database<Feature>Service`. There are no `bankingDb.ts` / `Mock*Service` swap classes anymore, and no `USE_REAL_*` env flags. **The AI agent (UC7) also changed:** it now uses the **`openai` SDK pointed at OpenRouter** (env var `OPENROUTER_API_KEY`, default model `nvidia/nemotron-3-super-120b-a12b:free`) — the `@anthropic-ai/sdk` / `ANTHROPIC_API_KEY` / `claude-*` references in the Phase narrative below are historical. For the current architecture see `docs/technicalReference.md` and `docs/HANDOFF.md`; for the current changelog see `docs/projectStage.md`. The phase ordering and overall workflow below are still useful as a build narrative.
 
 ---
 
@@ -18,9 +18,9 @@ Before touching code, every team member must install:
 
 > **Why?** `better-sqlite3` is a native C++ module. Without platform build tools, `npm install` will fail.
 
-Also obtain:
-- An **Anthropic API key** (for UC7 — the AI agent)
-- A **NewsAPI key** (or equivalent, for UC3 — news feed)
+Also obtain (optional — both features run in mock mode without a key):
+- An **OpenRouter API key** (for UC7 — the AI agent; OpenAI-compatible)
+- A **Finnhub API key** (for UC3 — news feed)
 
 ---
 
@@ -150,7 +150,10 @@ DB_NAME=<your-db-name>
 DB_ROOT_PASSWORD=<your-root-password>
 
 # API keys
-ANTHROPIC_API_KEY=sk-ant-...
+# UC7 AI agent — OpenRouter (OpenAI-compatible). Leave blank to run the agent
+# in mock mode. Optional OPENROUTER_MODEL overrides the default model.
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=
 FINNHUB_API_KEY=
 ```
 
@@ -475,7 +478,7 @@ Write mock implementations for all services:
 |---|---|
 | `banking.ts` | UC8, UC9 — bank accounts & transactions |
 | `web3.ts` | UC2 — blockchain wallet validation (use `viem`) |
-| `agent.ts` | UC7 — Claude API entity extraction + advice |
+| `agent.ts` | UC7 — OpenRouter (OpenAI-compatible SDK) entity extraction + advice |
 | `news.ts` | UC3 — news fetching + tag filtering |
 | `categories.ts` | UC10 — merchant→category auto-matching |
 | `groupCalc.ts` | UC1 — group expense balance calculation |
@@ -1071,8 +1074,8 @@ git add . && git commit -m "feat(uc1): add group expense balance calculation"
 
 1. **No `any`** — use `unknown` + type narrowing
 2. **No `nodeIntegration: true`** — security risk in Electron
-3. **All DB access in main process only** — never import `better-sqlite3` in the renderer
-4. **All external API calls in main process only** — Claude API, news API, Web3 calls never in renderer
+3. **All DB access in main process only** — never import the `db`/`mysql2` pool in the renderer
+4. **All external API calls in main process only** — OpenRouter LLM, news API, Web3 calls never in renderer
 5. **No raw `ipcRenderer.send`** — always use `window.api['channel:name']()`
 6. **No prop drilling past 2 levels** — use Zustand stores
 7. **File naming:** `PascalCase.tsx` for components, `camelCase.ts` for everything else

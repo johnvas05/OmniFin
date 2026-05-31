@@ -10,6 +10,9 @@ import icon from '../../resources/icon.png?asset'
 import { runMigrations, waitForDatabase } from './database'
 import { registerAllHandlers } from './ipc'
 
+// ── Auth ─────────────────────────────────────────────────────────────────────
+import { AuthService } from './services/auth'
+
 // ── DB-backed services (one per feature; all share the pool in database.ts) ──
 import { DatabaseBankingService }   from './services/banking'
 import { DatabaseCategoryService }  from './services/categories'
@@ -18,21 +21,25 @@ import { DatabasePortfolioService } from './services/portfolio'
 import { DatabaseGoalsService }     from './services/goals'
 import { DatabaseAssetService }     from './services/assets'
 import { DatabaseSupportService }   from './services/support'
+import { DatabaseCashService }      from './services/cash'
 
 // ── Non-DB services ──────────────────────────────────────────────────────────
 // UC3 News        — fed by Finnhub API; MockNewsService is the offline fallback.
-// UC7 Agent       — Anthropic-backed when ANTHROPIC_API_KEY is set; mock otherwise.
+// UC7 Agent       — OpenRouter-backed (free NVIDIA model) when OPENROUTER_API_KEY is set; mock otherwise.
 // UC8 Forecasting — procedural; reads real balances via DatabaseBankingService.
 // UC4 Price check — procedural (synthetic comparisons).
-import { AgentService, MockAgentService }      from './services/agent'
-import { MockNewsService, FinnhubNewsService } from './services/news'
-import { MockLiquidityService }                from './services/liquidity'
-import { MockPriceCheckService }               from './services/priceCheck'
-import { ReportExportService }                 from './services/export'
+import { MockBankApiService }                               from './services/mockBankApi'
+import { MockBrokerageApiService }                          from './services/mockBrokerageApi'
+import { RealBrokerageApiService }                          from './services/realBrokerageApi'
+import { AgentService, MockAgentService }                   from './services/agent'
+import { MockNewsService, FinnhubNewsService, DatabaseNewsService } from './services/news'
+import { DatabaseLiquidityService }                         from './services/liquidity'
+import { RealPriceCheckService }                            from './services/realPriceCheckService'
+import { ReportExportService }                              from './services/export'
 
 const env = {
-  anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
-  finnhubApiKey:   process.env['FINNHUB_API_KEY'],
+  openrouterApiKey: process.env['OPENROUTER_API_KEY'],
+  finnhubApiKey:    process.env['FINNHUB_API_KEY'],
 }
 
 function createWindow(): void {
@@ -59,8 +66,10 @@ function createWindow(): void {
 
   // Surface renderer errors in terminal during dev
   if (is.dev) {
-    mainWindow.webContents.on('console-message', (_e, level, message, line, source) => {
-      if (level >= 2) console.error(`[renderer] ${message}  (${source}:${line})`)
+    // Use the new event-object form (the positional-arg form is deprecated in Electron 34+)
+    mainWindow.webContents.on('console-message', (event) => {
+      if (event.level === 'warning' || event.level === 'error')
+        console.error(`[renderer] ${event.message}  (${event.sourceId}:${event.lineNumber})`)
     })
   }
 
@@ -96,15 +105,22 @@ app.whenReady().then(async () => {
     return
   }
 
+  // ── Auth & seed ──────────────────────────────────────────────────────────────
+  const auth = new AuthService()
+  try {
+    await auth.seedTestUsers()
+  } catch (err) {
+    console.warn('[auth] seed skipped:', (err as Error).message)
+  }
+
   // ── Wire up services ────────────────────────────────────────────────────────
-  // Every domain (except news/agent/price-check) is DB-backed: each Database*
-  // service in services/*.ts reads and writes its own table(s) via the pool
-  // in database.ts. App actions (connect bank, create goal, add asset, …)
-  // persist; reload / restart and the data is still there.
-  const banking   = new DatabaseBankingService()
-  const portfolio = new DatabasePortfolioService()
-  const goals     = new DatabaseGoalsService()
-  const assets    = new DatabaseAssetService()
+  const mockBankApi      = new MockBankApiService()
+  const brokerageApi     = new RealBrokerageApiService(new MockBrokerageApiService())
+  const banking          = new DatabaseBankingService(auth, mockBankApi)
+  const portfolio        = new DatabasePortfolioService(auth, brokerageApi, env.finnhubApiKey)
+  const goals     = new DatabaseGoalsService(auth)
+  const assets    = new DatabaseAssetService(auth)
+  const cash      = new DatabaseCashService(auth)
 
   if (is.dev) {
     console.log('[services] banking   = DB')
@@ -113,22 +129,29 @@ app.whenReady().then(async () => {
     console.log('[services] assets    = DB')
     console.log('[services] support   = DB')
     console.log('[services] news      =', env.finnhubApiKey   ? 'Finnhub' : 'mock')
-    console.log('[services] agent     =', env.anthropicApiKey ? 'REAL'    : 'mock')
+    console.log('[services] agent     =', env.openrouterApiKey ? 'OpenRouter' : 'mock')
+    console.log('[services] brokerage = Alpaca + Trading212 + Binance (real) + mock fallback')
+    console.log('[services] priceCheck= NHTSA depreciation (real) + AutoScout24 links')
   }
 
   registerAllHandlers({
+    auth,
     banking,
     portfolio,
-    groups:     new DatabaseGroupService(),
-    agent:      env.anthropicApiKey ? new AgentService(env.anthropicApiKey) : new MockAgentService(),
-    news:       env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
+    groups:     new DatabaseGroupService(banking, auth),
+    agent:      env.openrouterApiKey ? new AgentService(env.openrouterApiKey, auth) : new MockAgentService(),
+    news:       new DatabaseNewsService(
+                  env.finnhubApiKey ? new FinnhubNewsService(env.finnhubApiKey) : new MockNewsService(),
+                  auth,
+                ),
     categories: new DatabaseCategoryService(),
     goals,
-    liquidity:  new MockLiquidityService(banking),
-    priceCheck: new MockPriceCheckService(),
+    liquidity:  new DatabaseLiquidityService(auth),
+    priceCheck: new RealPriceCheckService(),
     assets,
-    support:    new DatabaseSupportService(),
-    export:     new ReportExportService(banking, portfolio, assets, goals),
+    support:    new DatabaseSupportService(auth),
+    export:     new ReportExportService(auth, banking, portfolio, assets, goals),
+    cash,
   })
 
   createWindow()

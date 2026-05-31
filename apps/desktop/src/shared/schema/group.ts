@@ -1,9 +1,10 @@
-import { mysqlTable, varchar, double, boolean, timestamp } from 'drizzle-orm/mysql-core'
+import { mysqlTable, varchar, double, boolean, timestamp, mysqlEnum } from 'drizzle-orm/mysql-core'
 import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 
 export const groups = mysqlTable('groups', {
   id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:      varchar('user_id',     { length: 32 }).notNull().default(''),
   name:        varchar('name',        { length: 255 }).notNull(),
   description: varchar('description', { length: 1024 }),
   createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
@@ -35,6 +36,15 @@ export const expenseSplits = mysqlTable('expense_splits', {
   memberId:  varchar('member_id',  { length: 32 }).notNull().references(() => groupMembers.id),
   amount:    double('amount').notNull(),
   isPaid:    boolean('is_paid').notNull().default(false),
+})
+
+export const groupInvites = mysqlTable('group_invites', {
+  id:           varchar('id',             { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  groupId:      varchar('group_id',       { length: 32 }).notNull().references(() => groups.id),
+  token:        varchar('token',          { length: 64 }).notNull(),
+  targetUserId: varchar('target_user_id', { length: 255 }),
+  status:       mysqlEnum('status', ['pending', 'accepted', 'revoked']).notNull().default('pending'),
+  createdAt:    timestamp('created_at',   { fsp: 3 }).notNull().$defaultFn(() => new Date()),
 })
 
 export const GroupSchema = z.object({
@@ -97,6 +107,25 @@ export const GroupExpenseDetailSchema = GroupExpenseSchema.extend({
   })),
 })
 
+export const GroupInviteSchema = z.object({
+  id:           z.string(),
+  groupId:      z.string(),
+  token:        z.string(),
+  targetUserId: z.string().optional(),
+  status:       z.enum(['pending', 'accepted', 'revoked']),
+  createdAt:    z.date(),
+  link:         z.string(),
+})
+
+export const GroupInviteWithGroupSchema = GroupInviteSchema.extend({
+  groupName: z.string(),
+})
+
+export const CreateInviteInput = z.object({
+  groupId:      z.string(),
+  targetUserId: z.string().optional(),
+})
+
 export type Group = z.infer<typeof GroupSchema>
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>
 export type AddExpenseInput = z.infer<typeof AddExpenseInput>
@@ -104,3 +133,6 @@ export type GroupExpense = z.infer<typeof GroupExpenseSchema>
 export type MemberBalance = z.infer<typeof MemberBalanceSchema>
 export type GroupMember = z.infer<typeof GroupMemberSchema>
 export type GroupExpenseDetail = z.infer<typeof GroupExpenseDetailSchema>
+export type GroupInvite = z.infer<typeof GroupInviteSchema>
+export type GroupInviteWithGroup = z.infer<typeof GroupInviteWithGroupSchema>
+export type CreateInviteInput = z.infer<typeof CreateInviteInput>

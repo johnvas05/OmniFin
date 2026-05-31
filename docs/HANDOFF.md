@@ -9,7 +9,7 @@
 
 ```bash
 cd apps/desktop
-cp .env.example .env       # first time — add your ANTHROPIC_API_KEY here if you want UC7 live
+cp .env.example .env       # first time — add your OPENROUTER_API_KEY here if you want UC7 live
 docker compose up -d       # start MariaDB (port 3310)
 npm install                # first time only
 npm run dev                # starts Electron with Vite HMR
@@ -27,9 +27,42 @@ docker compose down -v && docker compose up -d
 ```
 Migrations re-apply automatically on next app launch.
 
+### Seeding mock bank data (first time or after volume reset)
+
+The mock external bank tables live inside the `omnifin` database (same Docker container). After starting MariaDB for the first time, run:
+
+```bash
+docker exec -i omnifin-mariadb mariadb -u root -p<DB_ROOT_PASSWORD> omnifin < apps/desktop/seeds/seed_mock_bank.sql
+```
+
+Or run the statements manually — they are idempotent (`INSERT IGNORE`). The three test bank accounts are:
+
+| Bank | Username | Password | Balance |
+|---|---|---|---|
+| Alpha Bank | `alice_alpha` | `alpha123` | €3,240.50 |
+| National Bank of Greece | `bob_nbg` | `nbg456` | €7,850.00 |
+| Piraeus Bank | `charlie_piraeus` | `piraeus789` | €1,625.75 |
+
 ---
 
 ## What's been built
+
+### Auth — Registration (complete)
+
+Registration was added on top of the existing login-only flow. All five layers were updated:
+
+| File | Change |
+|---|---|
+| `src/main/services/auth.ts` | Added `register(name, email, password)` — checks email uniqueness, bcrypts password (10 rounds), inserts into `users`, sets `currentUserId`, returns `LoginResult` |
+| `src/shared/ipc.ts` | Added `auth:register` channel typed as `(name, email, password) => Promise<LoginResult>` |
+| `src/main/ipc.ts` | Registered handler that delegates to `deps.auth.register(...)` |
+| `src/preload/index.ts` | Exposed `auth:register` via `contextBridge` |
+| `src/renderer/src/stores/authStore.ts` | Added `register` action — calls IPC, sets `user` on success, returns error string on failure |
+| `src/renderer/src/pages/LoginPage.tsx` | Full rewrite — tab switcher between Sign in / Create account; register mode adds Name + Confirm password fields with client-side validation (name required, ≥8 chars, passwords match) |
+
+Test accounts (`alice@test.com / alice123`, `bob@test.com / bob123`) are still seeded on first launch and shown as hints in login mode only.
+
+---
 
 ### Phases 0–3 (complete — shared foundation)
 
@@ -64,10 +97,22 @@ Migrations re-apply automatically on next app launch.
 - IBAN validation is length-only — a real implementation would verify the checksum
 - "Request a bank" goes to the mock support service — wire it to a real support backend when ready
 
+**Mock bank API (`src/main/services/mockBankApi.ts`):**
+
+The mock bank API simulates an external bank system. It connects to two tables inside the main `omnifin` database (same Docker container, same credentials):
+
+- `mock_bank_accounts` — stores `bank_name`, `username`, `password`, `iban`, `balance`, `currency`, `full_name`
+- `mock_bank_transactions` — stores `account_id` (FK), `amount`, `currency`, `merchant`, `description`, `date`
+
+`MockBankApiService.authenticate(bankName, username, password)` queries these tables and returns account + transaction data. `DatabaseBankingService.connect()` calls this and persists the result into `bank_accounts` + `transactions`.
+
+> **Note:** The database name is read from `process.env['DB_NAME']` (defaults to `omnifin`) — it no longer requires a separate `omnifin_bank` schema.
+
 **Key files:**
 - `src/renderer/src/pages/Accounts.tsx` — 4-step wizard UI
 - `src/renderer/src/components/domain/AccountCard.tsx` — account display (shows label as primary title if set)
 - `src/main/services/banking.ts` — `DatabaseBankingService.connect()` saves to MariaDB
+- `src/main/services/mockBankApi.ts` — mock external bank (queries `mock_bank_accounts` / `mock_bank_transactions`)
 - `src/shared/schema/bank.ts` — `bankAccounts` table, `ConnectBankInput` Zod schema
 
 ---
@@ -117,7 +162,7 @@ src/main/
     groups.ts                ← GroupService       + DatabaseGroupService + simplifyDebts()
     support.ts               ← SupportService     + DatabaseSupportService
     news.ts                  ← NewsService        + FinnhubNewsService / MockNewsService
-    agent.ts                 ← AgentServiceIface  + AgentService (Anthropic) / MockAgentService
+    agent.ts                 ← AgentServiceInterface + AgentService (OpenRouter, OpenAI-compatible) / MockAgentService
     liquidity.ts             ← LiquidityService   + MockLiquidityService (procedural, reads real banking)
     priceCheck.ts            ← PriceCheckService  + MockPriceCheckService (procedural)
     export.ts                ← ExportService      + ReportExportService
@@ -131,7 +176,7 @@ src/main/
 2. Wire the credentials through `.env` (e.g., `TINK_API_KEY`) and pick them up in `src/main/index.ts`.
 3. No interface swap needed — the renderer keeps calling the same IPC channels; what changes is where the rows come from.
 
-The old `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` flags and the Mock→Real swap pattern have been removed. The only API-key env vars left are `ANTHROPIC_API_KEY` (enables the real `AgentService`) and `FINNHUB_API_KEY` (enables the real `FinnhubNewsService`).
+The old `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` flags and the Mock→Real swap pattern have been removed. The only API-key env vars left are `OPENROUTER_API_KEY` (enables the real `AgentService`) and `FINNHUB_API_KEY` (enables the real `FinnhubNewsService`).
 
 ---
 
@@ -307,9 +352,9 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 - Page: `src/renderer/src/pages/Support.tsx` — already has the form UI
 
 ### UC7 — AI Agent (NER-driven)
-- `src/main/services/agent.ts` has a real `AgentService` (uses Claude API) and a `MockAgentService`
-- Set `ANTHROPIC_API_KEY` in `.env` and the real service is automatically used
-- The current `agent:process` handler is text-in / text-out; the spec requires CRUD actions (step 7: "data written to DB"). To implement this, the agent service needs access to other services (banking, goals) as dependencies — pass them via the constructor or via the IPC handler
+- `src/main/services/agent.ts` has a real `AgentService` (uses OpenRouter via the OpenAI-compatible SDK) and a `MockAgentService`
+- Set `OPENROUTER_API_KEY` in `.env` and the real service is automatically used (optional `OPENROUTER_MODEL` overrides the default model)
+- The `agent:process` handler already performs CRUD against the DB (step 7: "data written to DB"): `AgentService` takes an `AuthService` dependency in its constructor and imports `db`, inserting/updating/deleting cash transactions, expense/savings goals, portfolios, investment assets, and non-liquid assets. `agent:advise` and `agent:bulkCash` channels also exist.
 - The entity extraction tool schema is already defined in `src/shared/schema/agent.ts`
 - Page: `src/renderer/src/pages/Agent.tsx`
 
@@ -325,12 +370,11 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 - Virtual reservation: the spec says to subtract `reservedAmount` from the displayed balance — this is currently not wired to any balance display. You'd need to subtract it in `DatabaseBankingService.getTotalBalance()` or show it as a separate "reserved" line on the dashboard
 - Page: `src/renderer/src/pages/Goals.tsx` (add an "Obligations" tab alongside Goals)
 
-### UC12 — Export Financial Report
-- Zero foundation — no IPC channel, no service interface, no schema table
-- To add: create `src/main/services/export.ts` with an `ExportService` interface, add `'export:generate'` to `src/shared/ipc.ts`, register in `src/main/ipc.ts`, wire in `src/main/index.ts`
-- For PDF: use `electron-pdf` or write HTML to a temp file then call `win.webContents.printToPDF()`
-- For CSV: use Node's built-in string formatting or a lightweight library
-- A new page is needed: `src/renderer/src/pages/Export.tsx`, and a sidebar link in `src/renderer/src/components/layout/Sidebar.tsx`
+### UC12 — Export Financial Report (built)
+- `src/main/services/export.ts` has the `ExportService` interface and `ReportExportService` implementation; `'export:generate'` and `'export:history'` channels are in `src/shared/ipc.ts` and registered in `src/main/ipc.ts`
+- PDF export writes HTML and calls `win.webContents.printToPDF()`; CSV export builds CSV strings, both append a SHA-256 checksum and use a save dialog
+- Export history persists via `src/shared/schema/exportHistory.ts`
+- The page exists at `src/renderer/src/pages/Export.tsx`, with the `/export` "Export Report" link already in `src/renderer/src/components/layout/Sidebar.tsx`
 
 ---
 
@@ -338,8 +382,8 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 
 | Rule | Why |
 |---|---|
-| All DB access in `src/main/` only | Renderer has no access to `better-sqlite3` |
-| All external API calls in `src/main/` only | Claude, News, Web3 never in the renderer |
+| All DB access in `src/main/` only | Renderer has no access to the `mysql2` pool / Drizzle `db` |
+| All external API calls in `src/main/` only | OpenRouter (LLM), News, Web3 never in the renderer |
 | Use `window.api['channel:name']()` — never `ipcRenderer.send` | Type safety via the IPC contract |
 | IPC JSON serializes `Date` as string | Always convert back with `new Date(row.date as unknown as string)` |
 | Dates from Drizzle are already `Date` objects | Only the IPC crossing needs conversion |

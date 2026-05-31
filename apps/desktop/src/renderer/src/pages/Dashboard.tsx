@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAccounts } from '../hooks/useAccounts'
 import { useAccountStore } from '../stores/accountStore'
@@ -6,7 +7,10 @@ import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import Spinner from '../components/ui/Spinner'
-import type { ForecastPoint, Portfolio, Asset, Goal, NewsArticle } from '@shared/schema'
+import AccountTransactionsModal from '../components/domain/AccountTransactionsModal'
+import AssetDetailModal from '../components/domain/AssetDetailModal'
+import ReauthModal from '../components/domain/ReauthModal'
+import type { ForecastPoint, Portfolio, Asset, Goal, NewsArticle, BankAccount, BankConnectionStatus } from '@shared/schema'
 
 const fmt = (n: number, currency = 'EUR') =>
   new Intl.NumberFormat('el-GR', { style: 'currency', currency }).format(n)
@@ -40,7 +44,7 @@ function ForecastChart({
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.6rem' }}>
         <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
           Liquidity Forecast
         </div>
@@ -77,7 +81,7 @@ function ForecastChart({
           )
         })}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.3rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.2rem', marginTop: '0.3rem' }}>
         <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)' }}>Now</span>
         <span style={{ fontSize: '0.65rem', color: isUp ? 'var(--color-positive)' : 'var(--color-negative)', fontWeight: 600 }}>
           {isUp ? '▲' : '▼'} {fmt(Math.abs(delta))} projected · End: {fmt(lastPoint.balance)}
@@ -110,7 +114,7 @@ function DonutChart({ portfolios }: { portfolios: Portfolio[] }) {
   })
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '1.25rem' }}>
       <div style={{ position: 'relative', flexShrink: 0 }}>
         <div style={{ width: 80, height: 80, borderRadius: '50%', background: `conic-gradient(${segments.join(', ')})` }} />
         <div style={{
@@ -141,7 +145,7 @@ function DonutChart({ portfolios }: { portfolios: Portfolio[] }) {
 }
 
 // ── Top Performers ────────────────────────────────────────────────────────────
-function TopPerformers({ assets }: { assets: Asset[] }) {
+function TopPerformers({ assets, onSelect }: { assets: Asset[]; onSelect: (a: Asset) => void }) {
   const sorted = [...assets]
     .sort((a, b) => b.currentPrice * b.quantity - a.currentPrice * a.quantity)
     .slice(0, 4)
@@ -159,7 +163,12 @@ function TopPerformers({ assets }: { assets: Asset[] }) {
       {sorted.map((a) => {
         const value = a.currentPrice * a.quantity
         return (
-          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--color-border)' }}>
+          <div
+            key={a.id}
+            onClick={() => onSelect(a)}
+            title="View asset details"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--color-border)', cursor: 'pointer' }}
+          >
             <div style={{
               width: 32, height: 32, borderRadius: '6px',
               background: 'var(--color-bg)', border: '1px solid var(--color-border)',
@@ -249,23 +258,153 @@ function NewsSnippet({ article }: { article: NewsArticle }) {
   )
 }
 
+// ── Connection status + Sync bar (UC8 basic step 2/6, alt-flow 2) ─────────────
+function ConnectionBar({
+  connections,
+  syncing,
+  onSyncAll,
+  onSimulate,
+  onReconnect,
+}: {
+  connections: BankConnectionStatus[]
+  syncing:     boolean
+  onSyncAll:   () => void
+  onSimulate:  (accountId: string) => void
+  onReconnect: (conn: BankConnectionStatus) => void
+}) {
+  const broken = connections.filter((c) => c.status === 'auth_error')
+  const allOk  = connections.length > 0 && broken.length === 0
+
+  return (
+    <Card style={{ marginBottom: '1.5rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ fontSize: '0.85rem', fontWeight: 600, color: broken.length ? 'var(--color-warning)' : 'var(--color-positive)' }}>
+            {connections.length === 0
+              ? '○ No banks connected'
+              : broken.length
+                ? `⚠ ${broken.length} account${broken.length !== 1 ? 's' : ''} need re-authentication`
+                : `● All ${connections.length} account${connections.length !== 1 ? 's' : ''} connected`}
+          </span>
+        </div>
+        <Button variant="secondary" size="sm" onClick={onSyncAll} disabled={syncing || connections.length === 0}>
+          {syncing ? 'Syncing…' : '↻ Sync All'}
+        </Button>
+      </div>
+
+      {connections.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+          {connections.map((c) => (
+            <div
+              key={c.accountId}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.4rem',
+                background: 'var(--color-bg)', border: '1px solid var(--color-border)',
+                borderRadius: '9999px', padding: '0.25rem 0.6rem', fontSize: '0.72rem',
+              }}
+            >
+              <span style={{ color: c.status === 'auth_error' ? 'var(--color-warning)' : 'var(--color-positive)' }}>
+                {c.status === 'auth_error' ? '⚠' : '✓'}
+              </span>
+              <span style={{ color: 'var(--color-text)' }}>{c.label ?? c.bankName}</span>
+              {c.status === 'auth_error' ? (
+                <button
+                  onClick={() => onReconnect(c)}
+                  style={{ background: 'none', border: 'none', color: 'var(--color-accent)', cursor: 'pointer', fontSize: '0.7rem', fontFamily: 'inherit', padding: 0 }}
+                >
+                  Reconnect
+                </button>
+              ) : (
+                <button
+                  onClick={() => onSimulate(c.accountId)}
+                  title="Demo: simulate an expired bank session"
+                  style={{ background: 'none', border: 'none', color: 'var(--color-muted)', cursor: 'pointer', fontSize: '0.65rem', fontFamily: 'inherit', padding: 0, textDecoration: 'underline' }}
+                >
+                  simulate expiry
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {allOk && (
+        <div style={{ fontSize: '0.68rem', color: 'var(--color-muted)', marginTop: '0.4rem' }}>
+          Tip: "simulate expiry" then "Sync All" to demo the re-authentication flow.
+        </div>
+      )}
+    </Card>
+  )
+}
+
 // ── Dashboard page ────────────────────────────────────────────────────────────
 export default function Dashboard(): React.JSX.Element {
   const navigate = useNavigate()
   const { isLoading: accsLoading } = useAccounts()
-  const { accounts, totalBalance } = useAccountStore()
+  const { accounts, setAccounts, setTotalBalance } = useAccountStore()
 
   const {
     forecastPoints,
-    netWorth,
     portfolios,
     allAssets,
     goals,
     newsArticles,
+    obligationReserved,
+    connections,
     isLoading: dashLoading,
     forecastPeriod,
     setForecastPeriod,
+    reload,
+    refreshConnections,
   } = useDashboard()
+
+  // Drill-down / connectivity state (UC8 in-dashboard flows)
+  const [selectedAccount, setSelectedAccount] = useState<BankAccount | null>(null)
+  const [selectedAsset,   setSelectedAsset]   = useState<Asset | null>(null)
+  const [reauthConn,      setReauthConn]      = useState<BankConnectionStatus | null>(null)
+  const [syncing,         setSyncing]         = useState(false)
+
+  async function refreshBalances(): Promise<void> {
+    const [accs, total] = await Promise.all([window.api['bank:list'](), window.api['bank:totalBalance']()])
+    setAccounts(accs)
+    setTotalBalance(total)
+  }
+
+  // UC8 step 6 + alt-flow 2: sync every account; halt on the first expired session
+  // and prompt re-authentication.
+  async function handleSyncAll(): Promise<void> {
+    setSyncing(true)
+    let authErr: BankConnectionStatus | null = null
+    try {
+      for (const acc of accounts) {
+        try {
+          await window.api['bank:sync'](acc.id)
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('AUTH_ERROR')) {
+            authErr = connections.find((c) => c.accountId === acc.id)
+              ?? { accountId: acc.id, bankName: acc.bankName, label: acc.label, status: 'auth_error' }
+            break
+          }
+          console.error(err)
+        }
+      }
+    } finally {
+      await refreshBalances()
+      await Promise.all([reload(), refreshConnections()])
+      setSyncing(false)
+      if (authErr) setReauthConn(authErr)
+    }
+  }
+
+  async function handleSimulateExpiry(accountId: string): Promise<void> {
+    await window.api['bank:expireSession'](accountId)
+    await refreshConnections()
+  }
+
+  async function handleReauthSuccess(): Promise<void> {
+    setReauthConn(null)
+    await refreshBalances()
+    await Promise.all([reload(), refreshConnections()])
+  }
 
   const isLoading = accsLoading || dashLoading
 
@@ -273,10 +412,25 @@ export default function Dashboard(): React.JSX.Element {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={32} /></div>
   }
 
-  const displayNetWorth = netWorth > 0 ? netWorth : totalBalance
+  // Group account balances by currency
+  const balancesByCurrency = accounts.reduce<Record<string, number>>((acc, a) => {
+    acc[a.currency] = (acc[a.currency] ?? 0) + a.balance
+    return acc
+  }, {})
+  const eurTotal         = balancesByCurrency['EUR'] ?? 0
+  const primaryDisplay   = eurTotal
+  const otherCurrencies  = Object.entries(balancesByCurrency).filter(([c]) => c !== 'EUR')
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '1.5rem', alignItems: 'start' }}>
+    <>
+    <ConnectionBar
+      connections={connections}
+      syncing={syncing}
+      onSyncAll={handleSyncAll}
+      onSimulate={handleSimulateExpiry}
+      onReconnect={setReauthConn}
+    />
+    <div className="dashboard-grid">
 
       {/* ── LEFT COLUMN ──────────────────────────────────────────────── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -287,10 +441,28 @@ export default function Dashboard(): React.JSX.Element {
             <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--color-muted)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
               Total Net Worth
             </div>
-            <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', marginBottom: '0.4rem' }}>
-              {fmt(displayNetWorth)}
+            <div style={{ fontSize: '2.2rem', fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '-1px', lineHeight: 1.1 }}>
+              {fmt(primaryDisplay)}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {obligationReserved > 0 && (
+              <div style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginTop: '0.2rem' }}>
+                Available after obligations:{' '}
+                <strong style={{ color: primaryDisplay - obligationReserved >= 0 ? 'var(--color-text)' : 'var(--color-negative)' }}>
+                  {fmt(primaryDisplay - obligationReserved)}
+                </strong>
+                <span style={{ fontSize: '0.7rem', marginLeft: '0.3rem' }}>({fmt(obligationReserved)} earmarked)</span>
+              </div>
+            )}
+            {otherCurrencies.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.35rem' }}>
+                {otherCurrencies.map(([currency, amount]) => (
+                  <span key={currency} style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--color-text)', opacity: 0.75 }}>
+                    {fmt(amount, currency)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.4rem' }}>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-positive)', fontWeight: 600 }}>
                 ● {accounts.length} account{accounts.length !== 1 ? 's' : ''} · {portfolios.length} portfolio{portfolios.length !== 1 ? 's' : ''}
               </span>
@@ -301,7 +473,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Accounts strip */}
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>Accounts &amp; Wallets</h2>
             <Button variant="ghost" size="sm" onClick={() => navigate('/accounts')}>View All →</Button>
           </div>
@@ -309,7 +481,8 @@ export default function Dashboard(): React.JSX.Element {
             {accounts.map((acc) => (
               <div
                 key={acc.id}
-                onClick={() => navigate('/accounts')}
+                onClick={() => setSelectedAccount(acc)}
+                title="View transactions"
                 style={{
                   background: 'var(--color-surface)', border: '1px solid var(--color-border)',
                   borderRadius: '0.625rem', padding: '1rem', minWidth: 160, flexShrink: 0,
@@ -366,9 +539,9 @@ export default function Dashboard(): React.JSX.Element {
         </div>
 
         {/* Asset Allocation + Top Performers */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+        <div className="dashboard-asset-grid">
           <Card>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
               <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Asset Allocation</h3>
               <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
             </div>
@@ -381,11 +554,11 @@ export default function Dashboard(): React.JSX.Element {
           </Card>
 
           <Card>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
               <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Holdings</h3>
               <Button variant="ghost" size="sm" onClick={() => navigate('/portfolio')}>→</Button>
             </div>
-            <TopPerformers assets={allAssets} />
+            <TopPerformers assets={allAssets} onSelect={setSelectedAsset} />
           </Card>
         </div>
 
@@ -426,7 +599,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Financial Goals */}
         <Card>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Financial Goals</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/goals')}>View →</Button>
           </div>
@@ -454,7 +627,7 @@ export default function Dashboard(): React.JSX.Element {
 
         {/* Latest News */}
         <Card>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text)' }}>Latest For You</h3>
             <Button variant="ghost" size="sm" onClick={() => navigate('/news')}>View →</Button>
           </div>
@@ -468,5 +641,24 @@ export default function Dashboard(): React.JSX.Element {
 
       </div>
     </div>
+
+    {/* ── Drill-down & re-auth modals (UC8) ──────────────────────────── */}
+    <AccountTransactionsModal
+      open={selectedAccount !== null}
+      account={selectedAccount}
+      onClose={() => setSelectedAccount(null)}
+    />
+    <AssetDetailModal
+      open={selectedAsset !== null}
+      asset={selectedAsset}
+      onClose={() => setSelectedAsset(null)}
+    />
+    <ReauthModal
+      open={reauthConn !== null}
+      connection={reauthConn}
+      onClose={() => setReauthConn(null)}
+      onSuccess={handleReauthSuccess}
+    />
+    </>
   )
 }
