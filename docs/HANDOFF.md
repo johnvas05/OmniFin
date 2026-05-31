@@ -9,7 +9,7 @@
 
 ```bash
 cd apps/desktop
-cp .env.example .env       # first time — add your ANTHROPIC_API_KEY here if you want UC7 live
+cp .env.example .env       # first time — add your OPENROUTER_API_KEY here if you want UC7 live
 docker compose up -d       # start MariaDB (port 3310)
 npm install                # first time only
 npm run dev                # starts Electron with Vite HMR
@@ -162,7 +162,7 @@ src/main/
     groups.ts                ← GroupService       + DatabaseGroupService + simplifyDebts()
     support.ts               ← SupportService     + DatabaseSupportService
     news.ts                  ← NewsService        + FinnhubNewsService / MockNewsService
-    agent.ts                 ← AgentServiceIface  + AgentService (Anthropic) / MockAgentService
+    agent.ts                 ← AgentServiceInterface + AgentService (OpenRouter, OpenAI-compatible) / MockAgentService
     liquidity.ts             ← LiquidityService   + MockLiquidityService (procedural, reads real banking)
     priceCheck.ts            ← PriceCheckService  + MockPriceCheckService (procedural)
     export.ts                ← ExportService      + ReportExportService
@@ -176,7 +176,7 @@ src/main/
 2. Wire the credentials through `.env` (e.g., `TINK_API_KEY`) and pick them up in `src/main/index.ts`.
 3. No interface swap needed — the renderer keeps calling the same IPC channels; what changes is where the rows come from.
 
-The old `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` flags and the Mock→Real swap pattern have been removed. The only API-key env vars left are `ANTHROPIC_API_KEY` (enables the real `AgentService`) and `FINNHUB_API_KEY` (enables the real `FinnhubNewsService`).
+The old `USE_REAL_BANKING` / `USE_REAL_PORTFOLIO` / `USE_REAL_NEWS` flags and the Mock→Real swap pattern have been removed. The only API-key env vars left are `OPENROUTER_API_KEY` (enables the real `AgentService`) and `FINNHUB_API_KEY` (enables the real `FinnhubNewsService`).
 
 ---
 
@@ -352,9 +352,9 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 - Page: `src/renderer/src/pages/Support.tsx` — already has the form UI
 
 ### UC7 — AI Agent (NER-driven)
-- `src/main/services/agent.ts` has a real `AgentService` (uses Claude API) and a `MockAgentService`
-- Set `ANTHROPIC_API_KEY` in `.env` and the real service is automatically used
-- The current `agent:process` handler is text-in / text-out; the spec requires CRUD actions (step 7: "data written to DB"). To implement this, the agent service needs access to other services (banking, goals) as dependencies — pass them via the constructor or via the IPC handler
+- `src/main/services/agent.ts` has a real `AgentService` (uses OpenRouter via the OpenAI-compatible SDK) and a `MockAgentService`
+- Set `OPENROUTER_API_KEY` in `.env` and the real service is automatically used (optional `OPENROUTER_MODEL` overrides the default model)
+- The `agent:process` handler already performs CRUD against the DB (step 7: "data written to DB"): `AgentService` takes an `AuthService` dependency in its constructor and imports `db`, inserting/updating/deleting cash transactions, expense/savings goals, portfolios, investment assets, and non-liquid assets. `agent:advise` and `agent:bulkCash` channels also exist.
 - The entity extraction tool schema is already defined in `src/shared/schema/agent.ts`
 - Page: `src/renderer/src/pages/Agent.tsx`
 
@@ -370,12 +370,11 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 - Virtual reservation: the spec says to subtract `reservedAmount` from the displayed balance — this is currently not wired to any balance display. You'd need to subtract it in `DatabaseBankingService.getTotalBalance()` or show it as a separate "reserved" line on the dashboard
 - Page: `src/renderer/src/pages/Goals.tsx` (add an "Obligations" tab alongside Goals)
 
-### UC12 — Export Financial Report
-- Zero foundation — no IPC channel, no service interface, no schema table
-- To add: create `src/main/services/export.ts` with an `ExportService` interface, add `'export:generate'` to `src/shared/ipc.ts`, register in `src/main/ipc.ts`, wire in `src/main/index.ts`
-- For PDF: use `electron-pdf` or write HTML to a temp file then call `win.webContents.printToPDF()`
-- For CSV: use Node's built-in string formatting or a lightweight library
-- A new page is needed: `src/renderer/src/pages/Export.tsx`, and a sidebar link in `src/renderer/src/components/layout/Sidebar.tsx`
+### UC12 — Export Financial Report (built)
+- `src/main/services/export.ts` has the `ExportService` interface and `ReportExportService` implementation; `'export:generate'` and `'export:history'` channels are in `src/shared/ipc.ts` and registered in `src/main/ipc.ts`
+- PDF export writes HTML and calls `win.webContents.printToPDF()`; CSV export builds CSV strings, both append a SHA-256 checksum and use a save dialog
+- Export history persists via `src/shared/schema/exportHistory.ts`
+- The page exists at `src/renderer/src/pages/Export.tsx`, with the `/export` "Export Report" link already in `src/renderer/src/components/layout/Sidebar.tsx`
 
 ---
 
@@ -383,8 +382,8 @@ Migration files go in `apps/desktop/drizzle/`. Commit them.
 
 | Rule | Why |
 |---|---|
-| All DB access in `src/main/` only | Renderer has no access to `better-sqlite3` |
-| All external API calls in `src/main/` only | Claude, News, Web3 never in the renderer |
+| All DB access in `src/main/` only | Renderer has no access to the `mysql2` pool / Drizzle `db` |
+| All external API calls in `src/main/` only | OpenRouter (LLM), News, Web3 never in the renderer |
 | Use `window.api['channel:name']()` — never `ipcRenderer.send` | Type safety via the IPC contract |
 | IPC JSON serializes `Date` as string | Always convert back with `new Date(row.date as unknown as string)` |
 | Dates from Drizzle are already `Date` objects | Only the IPC crossing needs conversion |

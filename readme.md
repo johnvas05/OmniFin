@@ -139,7 +139,8 @@ The DB credentials are **required** — `docker-compose.yml` and the Electron ma
 
 | Variable | Required | Description |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Optional | Enables the real AI Agent (UC7). Without it, a mock agent is used. |
+| `OPENROUTER_API_KEY` | Optional | Enables the real AI Agent (UC7) via OpenRouter (OpenAI-compatible). Without it, a mock agent is used. |
+| `OPENROUTER_MODEL` | Optional | Overrides the default agent model (`nvidia/nemotron-3-super-120b-a12b:free`). |
 | `FINNHUB_API_KEY` | Optional | API key for live news feed (UC3). Without it, the mock feed is used. |
 
 > **⚠️ Important:** Never commit `.env` — it is already in `.gitignore`.
@@ -171,7 +172,7 @@ All scripts are run from `apps/desktop/`:
 
 ## Testing
 
-OmniFin has a **143-test suite** (Vitest 4 + @testing-library/react 16, jsdom environment). All tests live in `apps/desktop/tests/` and run with no external services — no DB, no Docker required.
+OmniFin's unit test suite spans **18 test files** (Vitest 4 + @testing-library/react 16, jsdom environment). All tests live in `apps/desktop/tests/` and run with no external services — no DB, no Docker required.
 
 ```bash
 cd apps/desktop
@@ -193,15 +194,24 @@ npx vitest run tests/services/goals.test.ts
 
 | Layer | Path | What is tested |
 |-------|------|----------------|
-| **2 — Services** | `tests/services/goals.test.ts` | `DatabaseGoalsService` (27 tests) |
-| **2 — Services** | `tests/services/web3.test.ts` | `Viem3Service` (16 tests) |
-| **2 — Services** | `tests/services/agent.test.ts` | `AgentService` / `MockAgentService` (14 tests) |
-| **3 — Stores** | `tests/components/stores.test.ts` | Zustand stores (22 tests) |
-| **4 — Components** | `tests/components/Accounts.test.tsx` | Accounts page (7 tests) |
-| **4 — Components** | `tests/components/CategoryPicker.test.tsx` | CategoryPicker (13 tests) |
-| **4 — Components** | `tests/components/Dashboard.test.tsx` | Dashboard page (13 tests) |
-| **4 — Components** | `tests/components/Goals.test.tsx` | Goals page (14 tests) |
-| **4 — Components** | `tests/components/GroupBalanceCard.test.tsx` | GroupBalanceCard (17 tests) |
+| **1 — Logic** | `tests/logic/categoryMatching.test.ts` | Category matching logic |
+| **1 — Logic** | `tests/logic/expenseSplitting.test.ts` | Expense splitting logic |
+| **1 — Logic** | `tests/logic/goalThresholds.test.ts` | Goal threshold logic |
+| **1 — Logic** | `tests/logic/liquidityForecast.test.ts` | Liquidity forecast logic |
+| **2 — Services** | `tests/services/goals.test.ts` | `DatabaseGoalsService` |
+| **2 — Services** | `tests/services/web3.test.ts` | `Viem3Service` |
+| **2 — Services** | `tests/services/agent.test.ts` | `AgentService` / `MockAgentService` |
+| **2 — Services** | `tests/services/banking.test.ts` | Banking service |
+| **2 — Services** | `tests/services/bankingConnections.test.ts` | Banking connections |
+| **2 — Services** | `tests/services/groups.test.ts` | Groups service |
+| **2 — Services** | `tests/services/categories.test.ts` | Categories service |
+| **2 — Services** | `tests/services/assetInsight.test.ts` | Asset insight calc |
+| **3 — Stores** | `tests/components/stores.test.ts` | Zustand stores |
+| **4 — Components** | `tests/components/Accounts.test.tsx` | Accounts page |
+| **4 — Components** | `tests/components/CategoryPicker.test.tsx` | CategoryPicker |
+| **4 — Components** | `tests/components/Dashboard.test.tsx` | Dashboard page |
+| **4 — Components** | `tests/components/Goals.test.tsx` | Goals page |
+| **4 — Components** | `tests/components/GroupBalanceCard.test.tsx` | GroupBalanceCard |
 
 See [`docs/unit_tests_reference.md`](docs/unit_tests_reference.md) for mock patterns, per-file breakdowns, and edge-case documentation.
 
@@ -237,8 +247,9 @@ OmniFin/
 │       │   └── shared/            # Shared types, schemas, IPC contract
 │       │       ├── ipc.ts         # Typed IPC channel definitions
 │       │       └── schema/        # Drizzle table definitions + Zod schemas
-│       ├── tests/                     # Vitest unit test suite (143 tests)
+│       ├── tests/                     # Vitest unit test suite (18 test files)
 │       │   ├── setup.ts               # Global bootstrap + window.api stub
+│       │   ├── logic/                 # Layer 1: pure logic tests
 │       │   ├── services/              # Layer 2: service class tests
 │       │   └── components/            # Layer 3–4: store & component tests
 │       ├── vitest.config.ts           # Vitest config (jsdom, path aliases)
@@ -246,9 +257,11 @@ OmniFin/
 │       ├── electron.vite.config.ts
 │       ├── electron-builder.yml       # Packaging config for all platforms
 │       └── tsconfig.*.json
-├── HANDOFF.md                     # Detailed implementation guide per use case
-├── omnifin_dev_guide.md           # Step-by-step build guide
-├── technicalReference.md          # Architecture deep-dive
+├── docs/
+│   ├── HANDOFF.md                 # Detailed implementation guide per use case
+│   ├── omnifin_dev_guide.md       # Step-by-step build guide
+│   ├── technicalReference.md      # Architecture deep-dive
+│   └── unit_tests_reference.md    # Unit test architecture & per-file breakdown
 └── readme.md                      # ← You are here
 ```
 
@@ -426,9 +439,9 @@ If you pulled new migrations and they didn't apply: stop the app, `docker compos
 
 | Document | Description |
 |---|---|
-| [`HANDOFF.md`](HANDOFF.md) | Implementation guide per use case (UC1–UC12), mock→real swap instructions |
-| [`omnifin_dev_guide.md`](omnifin_dev_guide.md) | Step-by-step build guide (phases 0–6) |
-| [`technicalReference.md`](technicalReference.md) | Full architecture reference |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Implementation guide per use case (UC1–UC12), mock→real swap instructions |
+| [`docs/omnifin_dev_guide.md`](docs/omnifin_dev_guide.md) | Step-by-step build guide (phases 0–6) |
+| [`docs/technicalReference.md`](docs/technicalReference.md) | Full architecture reference |
 | [`docs/unit_tests_reference.md`](docs/unit_tests_reference.md) | Unit test architecture, mock patterns, per-file test breakdown |
 
 ---

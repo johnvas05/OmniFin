@@ -55,10 +55,10 @@ OmniFin runs as a standard Electron application with **two processes**:
 │  │   Renderer    │  IPC   │   Main Process     │ │
 │  │   (React)     │◄──────►│   (Node.js)        │ │
 │  │               │        │                    │ │
-│  │  • UI/UX      │        │  • SQLite/Drizzle  │ │
+│  │  • UI/UX      │        │  • MySQL/Drizzle   │ │
 │  │  • Zustand    │        │  • Banking Service │ │
 │  │  • Recharts   │        │  • Web3 (viem)     │ │
-│  │  • Forms/Zod  │        │  • Claude API      │ │
+│  │  • Forms/Zod  │        │  • OpenRouter LLM  │ │
 │  │               │        │  • News Service    │ │
 │  └──────────────┘        └────────────────────┘ │
 │         ▲                         │              │
@@ -68,7 +68,7 @@ OmniFin runs as a standard Electron application with **two processes**:
                                     │
                     ┌───────────────┼───────────────┐
                     ▼               ▼               ▼
-              Claude API      Banking APIs     EVM Blockchains
+              OpenRouter API  Banking APIs     EVM Blockchains
               (HTTPS)         (HTTPS/Mock)     (JSON-RPC)
 ```
 
@@ -80,7 +80,7 @@ OmniFin runs as a standard Electron application with **two processes**:
 User interaction (Renderer)
   → contextBridge IPC call
     → Main process handler
-      → Drizzle ORM / SQLite (read/write)
+      → Drizzle ORM / MySQL (read/write)
       → External API call (if needed)
     → Returns typed response
   → Zustand store update
@@ -93,9 +93,9 @@ User interaction (Renderer)
 User natural language input (Renderer)
   → IPC: 'agent:process'
     → Main process AgentService
-      → Claude API (structured output) → entities extracted
-      → SQLite query → relevant user context retrieved
-      → Claude API (advice generation) → advice/warning generated
+      → OpenRouter LLM (structured output) → entities extracted
+      → MySQL query → relevant user context retrieved
+      → OpenRouter LLM (advice generation) → advice/warning generated
     → Returns AgentResponse
   → Zustand agent store update
   → Chat UI re-render
@@ -109,26 +109,26 @@ User natural language input (Renderer)
 
 | Layer | Technology | Version | Purpose |
 |---|---|---|---|
-| Desktop runtime | Electron | latest stable | Chromium + Node.js desktop wrapper |
-| Build tooling | Vite | 6.x | HMR, TypeScript compilation, bundling |
-| Electron + Vite integration | electron-vite (or electron-vite-react template) | latest | Coordinates Vite with Electron's multi-process model |
-| UI framework | React | 18.x | Component-based UI |
-| Language | TypeScript | 5.x (strict mode) | Type safety across entire codebase |
+| Desktop runtime | Electron | 39.x | Chromium + Node.js desktop wrapper |
+| Build tooling | Vite | 7.x | HMR, TypeScript compilation, bundling |
+| Electron + Vite integration | electron-vite | 5.x | Coordinates Vite with Electron's multi-process model |
+| UI framework | React | 19.x | Component-based UI |
+| Language | TypeScript | 5.9 (strict mode) | Type safety across entire codebase |
 | Styling | Tailwind CSS | 4.x | Utility-first CSS, CSS variable theming |
 | Accessible UI primitives | Radix UI | latest | Unstyled, accessible: Dialog, DropdownMenu, Select, Popover, Tabs, Toast |
-| Charts | Recharts | 2.x | Line, bar, pie, area charts for financial data visualization |
+| Charts | Recharts | 3.x | Line, bar, pie, area charts for financial data visualization |
 | State management | Zustand | 5.x | Lightweight stores for UI state and cached server data |
 | Forms | React Hook Form | 7.x | Performant form handling with minimal re-renders |
-| Validation / schemas | Zod | 3.x | Schema definitions shared across forms, IPC validation, and DB |
+| Validation / schemas | Zod | 4.x | Schema definitions shared across forms, IPC validation, and DB |
 | Routing | React Router | 7.x | Client-side page routing within the renderer |
-| Database | SQLite (via better-sqlite3) | latest | Embedded, zero-config, ACID-compliant local database |
-| ORM | Drizzle ORM | latest | TypeScript-native, lightweight, no engine binary |
+| Database | MySQL / MariaDB (via mysql2) | 3.x | Relational DB, provisioned via docker-compose (MariaDB 11) |
+| ORM | Drizzle ORM | 0.45.x | TypeScript-native, lightweight, no engine binary |
 | Web3 (EVM) | viem | 2.x | Typed Ethereum/EVM wallet address validation + balance fetching |
-| AI / LLM | @anthropic-ai/sdk | latest | Claude API for entity extraction and financial advice |
+| AI / LLM | openai (via OpenRouter) | 6.x | OpenAI-compatible SDK pointed at OpenRouter for entity extraction and advice |
 | Environment config | dotenv | latest | Cross-platform environment variable loading |
 | Cross-platform scripts | cross-env | latest | Platform-agnostic env vars in npm scripts |
-| Native module rebuild | electron-rebuild | latest | Rebuilds better-sqlite3 against Electron's Node headers |
-| Testing | Vitest | latest | Fast, Vite-native unit/integration testing |
+| Packaging | electron-builder | 26.x | Builds distributable macOS/Windows/Linux artifacts |
+| Testing | Vitest | 4.x | Fast, Vite-native unit/integration testing |
 | Component testing | @testing-library/react | latest | React component test utilities |
 | Linting | ESLint | 9.x (flat config) | Code quality and import casing enforcement |
 | Formatting | Prettier | 3.x | Consistent code formatting |
@@ -137,10 +137,10 @@ User natural language input (Renderer)
 
 | Technology | Why excluded |
 |---|---|
-| Python / FastAPI | Eliminated — Claude API called directly from Node.js, no polyglot boundary |
+| Python / FastAPI | Eliminated — the LLM is called directly from Node.js, no polyglot boundary |
 | LangChain / LangGraph | Overkill — agent flow is a simple state machine in TypeScript |
 | ChromaDB / vector store | Unnecessary — "retrieval" is SQL queries against structured data, not semantic search |
-| spaCy / GLiNER | Redundant — Claude's structured output (tool use) handles entity extraction |
+| spaCy / GLiNER | Redundant — the LLM's structured output (tool use) handles entity extraction |
 | Fastify / Express | No separate server needed — main process is the backend |
 | tRPC / electron-trpc | Replaced by ~40 lines of typed IPC — same type safety, zero dependencies |
 | TanStack Query | Overkill for IPC — Zustand stores with simple fetch are sufficient |
@@ -164,7 +164,7 @@ apps/desktop/
 ├── tsconfig.json                    # Strict mode TypeScript config
 ├── .env.example                     # Template for environment variables
 ├── .gitattributes                   # Force LF line endings (cross-platform)
-├── .eslintrc.js                     # ESLint flat config
+├── eslint.config.mjs                # ESLint flat config
 ├── .prettierrc                      # Prettier config
 │
 ├── src/
@@ -173,18 +173,22 @@ apps/desktop/
 │   │   ├── ipc.ts                   # Registers all IPC handlers
 │   │   ├── database.ts              # mysql2 pool + Drizzle migration runner (the connector)
 │   │   │
-│   │   └── services/                # One file per feature — interface + DatabaseXxxService
+│   │   └── services/                # One file per feature (25 files total — abbreviated below)
+│   │       ├── auth.ts              # AuthService — bcrypt login/registration, multi-user
 │   │       ├── banking.ts           # BankingService    + DatabaseBankingService    (bank_accounts, transactions)
+│   │       ├── cash.ts              # DatabaseCashService — manual cash transaction ledger
 │   │       ├── categories.ts        # CategoryService   + DatabaseCategoryService   (categories, merchant_mappings)
 │   │       ├── portfolio.ts         # PortfolioService  + DatabasePortfolioService  (portfolios, investment_assets, de_wallets)
-│   │       ├── goals.ts             # GoalsService      + DatabaseGoalsService      (savings_goals, expense_goals)
+│   │       ├── goals.ts / goalsDb.ts# GoalsService + DatabaseGoalsService (savings_goals, expense_goals)
 │   │       ├── assets.ts            # AssetService      + DatabaseAssetService      (non_liquid_assets)
 │   │       ├── groups.ts            # GroupService      + DatabaseGroupService + simplifyDebts()
-│   │       ├── support.ts           # SupportService    + DatabaseSupportService    (support_tickets)
+│   │       ├── support.ts / supportDb.ts # SupportService + DatabaseSupportService (support_tickets)
 │   │       ├── news.ts              # NewsService       + FinnhubNewsService / MockNewsService fallback
-│   │       ├── agent.ts             # AgentService (Anthropic) / MockAgentService
+│   │       ├── agent.ts             # AgentService (OpenRouter, OpenAI-compatible SDK) / MockAgentService
 │   │       ├── liquidity.ts         # LiquidityService — procedural; reads real balances via DatabaseBankingService
-│   │       ├── priceCheck.ts        # PriceCheckService — procedural (synthetic comparisons)
+│   │       ├── priceCheck.ts / realPriceCheckService.ts # PriceCheckService — vehicle/asset price comparison
+│   │       ├── mockBankApi.ts / mockBrokerageApi.ts / realBrokerageApi.ts # external-source adapters
+│   │       ├── *Calc.ts             # assetInsightCalc, categoryCalc, goalCalc, groupCalc, liquidityCalc — pure helpers
 │   │       ├── web3.ts              # viem-based EVM address validation helpers
 │   │       └── export.ts            # ReportExportService — PDF/CSV exports
 │   │
@@ -206,6 +210,8 @@ apps/desktop/
 │   │       ├── goal.ts              # SavingsGoal, ExpenseGoal
 │   │       ├── news.ts              # NewsPreference, tags
 │   │       ├── support.ts           # SupportTicket
+│   │       ├── agent.ts             # Agent input/response schemas
+│   │       ├── exportHistory.ts     # Export history records
 │   │       └── index.ts             # Re-exports all schemas and types
 │   │
 │   └── renderer/                    # ═══ REACT APPLICATION ═══
@@ -250,19 +256,23 @@ apps/desktop/
 │       │       ├── AgentChatBubble.tsx
 │       │       └── CategoryPicker.tsx
 │       │
-│       ├── pages/
+│       ├── pages/                    # 13 pages
+│       │   ├── LoginPage.tsx          # Authentication (multi-user login/registration)
 │       │   ├── Dashboard.tsx          # UC8: Financial profile summary
 │       │   ├── Accounts.tsx           # UC9: Bank account management
-│       │   ├── Transactions.tsx       # UC10: Transaction categorization
+│       │   ├── Transactions.tsx       # UC10: Transaction categorization (+ cash ledger)
 │       │   ├── Portfolio.tsx          # UC2: Investment portfolios
 │       │   ├── Assets.tsx             # UC4: Non-liquid assets
+│       │   ├── AssetDetail.tsx        # UC4: Single non-liquid asset detail/insights
 │       │   ├── Groups.tsx             # UC1: Group expense splitting
 │       │   ├── Goals.tsx              # UC5, UC11: Goals & savings planning
 │       │   ├── NewsFeed.tsx           # UC3: Personalized news
 │       │   ├── Agent.tsx              # UC7: AI agent chat
+│       │   ├── Export.tsx             # UC12: Report export
 │       │   └── Support.tsx            # UC6: Support page
 │       │
-│       ├── stores/                   # Zustand stores
+│       ├── stores/                   # Zustand stores (10)
+│       │   ├── authStore.ts
 │       │   ├── accountStore.ts
 │       │   ├── transactionStore.ts
 │       │   ├── portfolioStore.ts
@@ -285,13 +295,16 @@ apps/desktop/
 │   ├── icon.icns                     # macOS
 │   └── icon.ico                      # Windows
 │
-└── tests/
+└── tests/                            # 18 test files, 399 tests (all passing)
     ├── services/                     # Main process service tests
     │   ├── banking.test.ts
+    │   ├── bankingConnections.test.ts
     │   ├── agent.test.ts
+    │   ├── assetInsight.test.ts
     │   ├── categories.test.ts
     │   ├── groups.test.ts
-    │   └── goals.test.ts
+    │   ├── goals.test.ts
+    │   └── web3.test.ts
     │
     ├── logic/                        # Pure business logic tests
     │   ├── expenseSplitting.test.ts
@@ -300,8 +313,12 @@ apps/desktop/
     │   └── categoryMatching.test.ts
     │
     └── components/                   # React component tests
+        ├── Accounts.test.tsx
+        ├── CategoryPicker.test.tsx
         ├── Dashboard.test.tsx
-        └── AgentChat.test.tsx
+        ├── Goals.test.tsx
+        ├── GroupBalanceCard.test.tsx
+        └── stores.test.ts
 ```
 
 ---
@@ -493,29 +510,29 @@ Every domain entity has a co-located Drizzle table definition and Zod validation
 
 ```typescript
 // src/shared/schema/transaction.ts
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
+import { mysqlTable, varchar, double, boolean, timestamp, text } from 'drizzle-orm/mysql-core';
 import { createId } from '@paralleldrive/cuid2';
 import { z } from 'zod';
 import { bankAccounts } from './bank';
 
 // ── Drizzle Table ─────────────────────────────
-export const transactions = sqliteTable('transactions', {
-  id:          text('id').primaryKey().$defaultFn(() => createId()),
-  accountId:   text('account_id').notNull().references(() => bankAccounts.id),
-  amount:      real('amount').notNull(),
-  currency:    text('currency').notNull().default('EUR'),
-  merchant:    text('merchant').notNull(),
+export const transactions = mysqlTable('transactions', {
+  id:          varchar('id', { length: 36 }).primaryKey().$defaultFn(() => createId()),
+  accountId:   varchar('account_id', { length: 36 }).notNull().references(() => bankAccounts.id),
+  amount:      double('amount').notNull(),
+  currency:    varchar('currency', { length: 8 }).notNull().default('EUR'),
+  merchant:    varchar('merchant', { length: 255 }).notNull(),
   description: text('description'),
-  categoryId:  text('category_id').references(() => categories.id),
-  date:        integer('date', { mode: 'timestamp' }).notNull(),
-  createdAt:   integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  categoryId:  varchar('category_id', { length: 36 }).references(() => categories.id),
+  date:        timestamp('date').notNull(),
+  createdAt:   timestamp('created_at').notNull().defaultNow(),
 });
 
-export const categories = sqliteTable('categories', {
-  id:       text('id').primaryKey().$defaultFn(() => createId()),
-  name:     text('name').notNull().unique(),
-  icon:     text('icon'),
-  isCustom: integer('is_custom', { mode: 'boolean' }).notNull().default(false),
+export const categories = mysqlTable('categories', {
+  id:       varchar('id', { length: 36 }).primaryKey().$defaultFn(() => createId()),
+  name:     varchar('name', { length: 100 }).notNull().unique(),
+  icon:     varchar('icon', { length: 64 }),
+  isCustom: boolean('is_custom').notNull().default(false),
 });
 
 // ── Zod Schemas (validation + types) ──────────
@@ -626,95 +643,104 @@ User
  └── SupportTicket (1:N)
 ```
 
-### SQLite Configuration
+### MySQL / MariaDB Configuration
+
+The database is a MariaDB 11 instance provisioned by `docker-compose.yml`. The main process connects through a `mysql2` connection pool wrapped by Drizzle. Because the Docker container often boots after Electron, `waitForDatabase()` retries the connection before migrations run.
 
 ```typescript
 // src/main/database.ts
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
+import mysql from 'mysql2/promise';
+import { drizzle, type MySql2Database } from 'drizzle-orm/mysql2';
+import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { app } from 'electron';
 import path from 'path';
 import * as schema from '../shared/schema';
 
-const dbPath = path.join(app.getPath('userData'), 'omnifin.db');
-const sqlite = new Database(dbPath);
+const dbConfig = {
+  host:     process.env['DB_HOST'] ?? '127.0.0.1',
+  port:     Number(process.env['DB_PORT'] ?? 3310),
+  user:     requireEnv('DB_USER'),
+  password: requireEnv('DB_PASS'),
+  database: requireEnv('DB_NAME'),
+};
 
-// Enable WAL mode for concurrent reads during sync
-sqlite.pragma('journal_mode = WAL');
-sqlite.pragma('foreign_keys = ON');
+const pool = mysql.createPool({ ...dbConfig, waitForConnections: true, connectionLimit: 8 });
 
-export const db = drizzle(sqlite, { schema });
+export const db: MySql2Database<typeof schema> = drizzle(pool, { schema, mode: 'default' });
+
+// Migrations are applied automatically on startup (after waitForDatabase()):
+export async function runMigrations() {
+  await migrate(db, { migrationsFolder: path.join(app.getAppPath(), 'drizzle') });
+}
 ```
 
 ---
 
 ## 8. AI Agent Implementation (UC7)
 
-### Entity Extraction via Claude Structured Output
+The agent uses the **`openai` SDK pointed at OpenRouter** (an OpenAI-compatible gateway), not the Anthropic SDK. The default model is a free OpenRouter model; set `OPENROUTER_API_KEY` to enable the real agent, otherwise a `MockAgentService` is used.
+
+### Entity Extraction via LLM Structured Output (OpenRouter)
 
 ```typescript
 // src/main/services/agent.ts
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 
-const ENTITY_EXTRACTION_TOOL = {
-  name: 'extract_financial_entity',
-  description: 'Extract structured financial data from natural language input',
-  input_schema: {
-    type: 'object' as const,
-    properties: {
-      amount:      { type: 'number', description: 'Monetary amount' },
-      currency:    { type: 'string', default: 'EUR' },
-      category:    { type: 'string', description: 'e.g. fitness, food, transport, rent' },
-      type:        { type: 'string', enum: ['subscription', 'one-time', 'recurring'] },
-      description: { type: 'string', description: 'Human-readable description' },
-      frequency:   { type: 'string', enum: ['daily', 'weekly', 'monthly', 'yearly', 'once'] },
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const DEFAULT_MODEL = 'nvidia/nemotron-3-super-120b-a12b:free';
+
+const ENTITY_EXTRACTION_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: 'function',
+  function: {
+    name: 'extract_financial_entity',
+    description: 'Extract a financial entity from natural language. Set missing or unclear fields to null.',
+    parameters: {
+      type: 'object',
+      properties: {
+        entityType:  { type: 'string', enum: ['expense', 'income', 'goal', 'investment', 'asset', 'group_expense'] },
+        amount:      { type: 'number',  description: 'Primary monetary amount (positive)' },
+        currency:    { type: 'string',  description: 'ISO currency code, default EUR' },
+        merchant:    { type: 'string',  description: 'Merchant, payee, or what the money was for' },
+        description: { type: 'string',  description: 'Free-text description or note' },
+        date:        { type: 'string',  description: 'Date YYYY-MM-DD, null if not mentioned' },
+        category:    { type: 'string',  description: 'Category name or asset category' },
+        // …name, goalType, symbol, quantity, assetType …
+      },
     },
-    required: ['amount', 'category', 'type', 'description'],
   },
 };
 
 export class AgentService {
-  private client: Anthropic;
+  private client: OpenAI;
+  private model: string;
 
-  constructor(apiKey: string) {
-    this.client = new Anthropic({ apiKey });
+  constructor(apiKey: string, model = DEFAULT_MODEL) {
+    this.client = new OpenAI({ baseURL: OPENROUTER_BASE_URL, apiKey });
+    this.model = model;
   }
 
-  // Step 1: Extract entities from natural language
+  // Step 1: Extract entities from natural language (OpenAI-style function/tool call)
   async extractEntities(userInput: string) {
-    const response = await this.client.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 1024,
-      system: 'Extract financial entities from the user\'s natural language input. If information is missing or ambiguous, set the field to null.',
+    const response = await this.client.chat.completions.create({
+      model: this.model,
       messages: [{ role: 'user', content: userInput }],
       tools: [ENTITY_EXTRACTION_TOOL],
-      tool_choice: { type: 'tool', name: 'extract_financial_entity' },
+      tool_choice: { type: 'function', function: { name: 'extract_financial_entity' } },
     });
-    // Parse tool_use block from response
+    // Parse tool_calls[0].function.arguments (JSON) from response
     return response;
   }
 
-  // Step 2: Generate advice using context from SQLite
+  // Step 2: Generate advice using context from MySQL
   async generateAdvice(context: AgentContext): Promise<string> {
-    const response = await this.client.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 1024,
-      system: `You are a personal financial advisor. Analyze the user's financial action
-in context of their data. If spending would cause negative balance, issue a WARNING.
-Provide brief, actionable advice in the user's language.`,
-      messages: [{
-        role: 'user',
-        content: JSON.stringify({
-          action: context.action,
-          entity: context.entity,
-          currentBalance: context.currentBalance,
-          recentSpendingInCategory: context.recentSpendingInCategory,
-          activeGoals: context.activeGoals,
-          monthlyIncome: context.monthlyIncome,
-        }),
-      }],
+    const response = await this.client.chat.completions.create({
+      model: this.model,
+      messages: [
+        { role: 'system', content: 'You are a personal financial advisor. If spending would cause a negative balance, issue a WARNING. Provide brief, actionable advice in the user\'s language.' },
+        { role: 'user', content: JSON.stringify(context) },
+      ],
     });
-    return response.content[0].type === 'text' ? response.content[0].text : '';
+    return response.choices[0]?.message?.content ?? '';
   }
 }
 
@@ -741,10 +767,10 @@ async function handleAgentProcess(input: AgentInput): Promise<AgentResponse> {
     return { type: 'clarification_needed', missing: ['amount', 'category'] };
   }
 
-  // 3. Write to DB
-  const transaction = await db.insert(transactions).values({ ... }).returning();
+  // 3. Write to DB (mysql2 has no .returning(); read back by id after insert)
+  await db.insert(transactions).values({ ... });
 
-  // 4. Query relevant context from SQLite (this IS our "retrieval" — no vector DB)
+  // 4. Query relevant context from MySQL (this IS our "retrieval" — no vector DB)
   const [recentInCategory, balance, goals] = await Promise.all([
     db.select({ total: sum(transactions.amount) })
       .from(transactions)
@@ -778,19 +804,15 @@ async function handleAgentProcess(input: AgentInput): Promise<AgentResponse> {
 
 | Issue | Cause | Fix |
 |---|---|---|
-| `better-sqlite3` build failure | Native C++ module needs platform build tools | `postinstall` script runs `electron-rebuild` (see below) |
+| MariaDB not ready at startup | Docker container boots after the Electron main process | `waitForDatabase()` retries the connection (~30s) before running migrations |
 | Path separator differences | Windows uses `\`, Unix uses `/` | Always use `path.join()` — never hardcode paths |
 | Case sensitivity | macOS/Windows: case-insensitive; Linux: case-sensitive | ESLint rule to enforce exact import casing; consistent naming conventions |
 | Line ending conflicts | Windows Git defaults to CRLF | `.gitattributes` with `* text=auto eol=lf` |
 | Environment variable syntax | `export` vs `set` vs `$env:` | Use `dotenv` + `.env` file; `cross-env` for npm scripts |
 
-### 9.2 Build Tools Required Per Platform
+### 9.2 Prerequisites Per Platform
 
-| Platform | Install Command |
-|---|---|
-| **macOS** | `xcode-select --install` |
-| **Windows** | Install Visual Studio Build Tools with "Desktop development with C++" workload |
-| **Linux (Debian/Ubuntu)** | `sudo apt install build-essential python3` |
+There are no native C++ modules to compile (`mysql2` is pure JavaScript), so no platform build toolchain is required. The only external prerequisite is **Docker** (Docker Desktop on macOS/Windows, Docker Engine on Linux), used to run the MariaDB container defined in `docker-compose.yml`.
 
 ### 9.3 Critical Config Files
 
@@ -814,12 +836,14 @@ async function handleAgentProcess(input: AgentInput): Promise<AgentResponse> {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "postinstall": "electron-rebuild",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
-    "lint": "eslint src/",
-    "typecheck": "tsc --noEmit",
-    "format": "prettier --write src/"
+    "lint": "eslint --cache .",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "format": "prettier --write .",
+    "build:win": "...", "build:mac": "...", "build:linux": "..."
   }
 }
 ```
@@ -838,8 +862,9 @@ DB_PASS=<your-db-password>
 DB_NAME=<your-db-name>
 DB_ROOT_PASSWORD=<your-root-password>
 
-# API keys
-ANTHROPIC_API_KEY=sk-ant-...
+# API keys (optional — services fall back to mock mode without them)
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=
 FINNHUB_API_KEY=
 ```
 
@@ -875,18 +900,19 @@ FINNHUB_API_KEY=
 
 ```bash
 # 1. Clone
-git clone <repo-url> && cd omnifin
+git clone <repo-url> && cd omnifin/apps/desktop
 
-# 2. Install platform build tools (see Section 9.2)
-
-# 3. Install dependencies (postinstall auto-runs electron-rebuild)
+# 2. Install dependencies
 npm install
 
-# 4. Set up environment
+# 3. Set up environment
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with your DB credentials (and optional API keys)
 
-# 5. Run in development (Vite HMR + Electron)
+# 4. Start the MariaDB database (Docker)
+docker compose up -d
+
+# 5. Run in development (Vite HMR + Electron — migrations auto-apply on start)
 npm run dev
 
 # 6. Run tests
@@ -941,4 +967,4 @@ When using this document to prompt an AI coding agent, include these key instruc
 > - Style with Tailwind CSS utility classes
 > - Use Radix UI primitives for modals, dropdowns, selects, tabs, toasts
 > - Use Recharts for all data visualization
-> - External API calls (Claude, news, Web3) happen ONLY in the main process
+> - External API calls (OpenRouter LLM, news, Web3) happen ONLY in the main process

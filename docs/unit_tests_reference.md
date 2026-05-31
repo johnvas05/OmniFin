@@ -3,9 +3,9 @@
 > **Framework:** Vitest 4.1.7 · **Renderer:** @testing-library/react 16 (jsdom) · **Branch:** dev  
 > **Test root:** `apps/desktop/tests/`  
 > **Run:** `cd apps/desktop && npx vitest run`  
-> **Current:** 331 passed / 52 failed across 18 files.
+> **Current:** 399 passed across 18 files (full suite green).
 
-> ⚠️ **State note (2026-05-29).** The "all passing" baseline this doc originally described is stale: the auth/multi-user + MariaDB + mockBankApi refactors drifted several suites without updating them. The **52 remaining failures** are concentrated in `tests/services/{banking,groups,goals,agent}.test.ts` (old constructors / call shapes) and `tests/components/Goals.test.tsx` (stale `useGoals` mock) — an open cleanup item, unrelated to current features.
+> **State note (2026-05-31).** The suites drifted by the auth/multi-user + MariaDB + mockBankApi refactors have been brought back in line — `npx vitest run` reports **18 files / 399 tests, all passing**.
 >
 > **Config:** `vitest.config.ts` was migrated off `environmentMatchGlobs` (removed in Vitest 4) to `test.projects` — a `node` project (logic/service tests) and a `dom` project (`environment: 'jsdom'` + `setupFiles: ['tests/setup.ts']` for `tests/components/**`).
 >
@@ -47,12 +47,12 @@ const { dbMock } = vi.hoisted(() => ({
 vi.mock('../../src/main/database', () => ({ db: dbMock }))
 ```
 
-**ES6 class constructor mock** — must use regular `function`, not arrow:
+**ES6 class constructor mock** — must use regular `function`, not arrow (the agent uses the OpenAI SDK against OpenRouter):
 ```ts
-const AnthropicMock = vi.fn(function (this: { messages: { create: typeof createMsgMock } }) {
-  this.messages = { create: createMsgMock }
+const OpenAIMock = vi.fn(function (this: { chat: { completions: { create: typeof createMock } } }) {
+  this.chat = { completions: { create: createMock } }
 })
-vi.mock('@anthropic-ai/sdk', () => ({ default: AnthropicMock }))
+vi.mock('openai', () => ({ default: OpenAIMock }))
 ```
 
 **Zustand store reset** between tests:
@@ -95,7 +95,7 @@ Global test bootstrap. Imports `@testing-library/jest-dom` matchers and stubs `w
 
 ---
 
-### `tests/services/goals.test.ts` — Layer 2 (27 tests)
+### `tests/services/goals.test.ts` — Layer 2 (29 tests)
 
 **Subject:** `DatabaseGoalsService` (`src/main/services/goals.ts`)  
 **Mocks:** `db` (Drizzle), `createId` (@paralleldrive/cuid2)
@@ -125,19 +125,19 @@ Global test bootstrap. Imports `@testing-library/jest-dom` matchers and stubs `w
 
 ---
 
-### `tests/services/agent.test.ts` — Layer 2 (14 tests)
+### `tests/services/agent.test.ts` — Layer 2 (13 tests)
 
 **Subject:** `AgentService`, `MockAgentService` (`src/main/services/agent.ts`)  
-**Mocks:** `@anthropic-ai/sdk` (Anthropic class constructor)
+**Mocks:** `openai` (OpenAI class constructor; agent talks to OpenRouter)
 
 | Group | Tests |
 |-------|-------|
-| Instantiation | creates with API key |
+| Instantiation | instantiates the OpenAI client against OpenRouter |
 | `analyzeTransaction()` happy path | returns `{ success: true, category, advice }`; calls API twice (extract + advice); fallback message when advice returns no text |
-| Extraction failure | no `tool_use` block → `{ success: false }`; API error → `{ success: false }`; non-Error throw |
+| Extraction failure | no `tool_calls` → `{ success: false }`; API error → `{ success: false }`; non-Error throw |
 | `clarification_needed` | missing amount; missing merchant; both missing; non-transaction context skips check |
 | Advice failure | still returns `{ success: true }` with null advice |
-| `MockAgentService` | returns mock response without calling Anthropic API |
+| `MockAgentService` | returns mock response without calling the OpenRouter API |
 
 ---
 

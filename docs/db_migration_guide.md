@@ -74,7 +74,7 @@ Then run:
 
 ```sql
 ALTER TABLE `bank_accounts`
-  DROP INDEX `bank_accounts_iban_unique`,
+  DROP INDEX `bank_accounts_user_iban_unique`,
   DROP COLUMN `bank_name`,
   DROP COLUMN `balance`,
   DROP COLUMN `currency`,
@@ -171,7 +171,7 @@ Drizzle migrations are applied automatically on app start (`drizzle-kit migrate`
 | File | Change |
 |---|---|
 | `src/shared/schema/bank.ts` | `bankAccounts` table definition stripped to 4 columns |
-| `drizzle/0007_bank_accounts_junction.sql` | DDL migration (applied automatically) |
+| `drizzle/0008_bank_accounts_junction.sql` | DDL migration (applied automatically) |
 | `src/main/services/banking.ts` | `getAccounts()`, `sync()`, `reauth()`, `getTotalBalance()` now read balance/bankName/currency from `mock_bank_accounts` via IBAN join |
 | `src/main/services/liquidity.ts` | Both balance aggregations use raw SQL JOIN to `mock_bank_accounts` |
 | `src/main/services/agent.ts` | `buildUserContext()` balance reads from same JOIN |
