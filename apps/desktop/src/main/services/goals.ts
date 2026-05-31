@@ -3,7 +3,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { savingsGoals, expenseGoals, savingsPlans } from '../../shared/schema/goal'
 import { bankAccounts } from '../../shared/schema/bank'
-import { transactions } from '../../shared/schema/transaction'
+import { transactions, cashTransactions } from '../../shared/schema/transaction'
 import type { Goal, CreateGoalInput, SavingsGoal, CreateObligationInput } from '../../shared/schema'
 import { periodStart, monthsBetween, calcMonthlyAmount, calcProgress, applyReservation } from './goalCalc'
 import type { AuthService } from './auth'
@@ -135,23 +135,39 @@ export class DatabaseGoalsService implements GoalsService {
       .limit(1)
     if (!row || !row.categoryId) return 0
 
-    // Only count transactions from this user's bank accounts
+    const since = periodStart(row.period)
+
+    // Bank transactions
     const userAccounts = await db
       .select({ id: bankAccounts.id })
       .from(bankAccounts)
       .where(eq(bankAccounts.userId, userId))
-    if (userAccounts.length === 0) return 0
 
-    const since = periodStart(row.period)
-    const [agg] = await db
-      .select({ total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)` })
-      .from(transactions)
+    let bankTotal = 0
+    if (userAccounts.length > 0) {
+      const [agg] = await db
+        .select({ total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)` })
+        .from(transactions)
+        .where(and(
+          eq(transactions.categoryId, row.categoryId),
+          gte(transactions.date, since),
+          sql`${transactions.accountId} IN (${sql.join(userAccounts.map((a) => sql`${a.id}`), sql`, `)})`,
+        ))
+      bankTotal = Number(agg?.total ?? 0)
+    }
+
+    // Cash transactions with the same category
+    const [cashAgg] = await db
+      .select({ total: sql<number>`COALESCE(SUM(${cashTransactions.amount}), 0)` })
+      .from(cashTransactions)
       .where(and(
-        eq(transactions.categoryId, row.categoryId),
-        gte(transactions.date, since),
-        sql`${transactions.accountId} IN (${sql.join(userAccounts.map((a) => sql`${a.id}`), sql`, `)})`,
+        eq(cashTransactions.userId, userId),
+        eq(cashTransactions.categoryId, row.categoryId),
+        gte(cashTransactions.date, since),
       ))
-    return Math.abs(Number(agg?.total ?? 0))
+    const cashTotal = Number(cashAgg?.total ?? 0)
+
+    return Math.abs(bankTotal + cashTotal)
   }
 
   async getSavingsPlan(goalId: string): Promise<SavingsGoal | null> {
