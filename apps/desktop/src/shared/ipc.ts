@@ -143,6 +143,7 @@ export type IpcAPI = {
   'goal:spending':     (goalId: string) => Promise<number>
   'goal:savingsPlan':  (goalId: string) => Promise<SavingsGoal | null>
   'goal:sweepExpired': () => Promise<void>
+  'goal:addSavings':   (goalId: string, amount: number) => Promise<void>
 
   // ── Obligations (UC11) ─────────────────────────────
   'obligation:create':      (data: CreateObligationInput) => Promise<SavingsGoal>

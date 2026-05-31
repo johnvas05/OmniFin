@@ -82,12 +82,61 @@ function ExpenseGoalCard({
   )
 }
 
+// ── Deposit Modal ─────────────────────────────────────────────────────────────
+function DepositModal({ open, goalName, onClose, onDeposit }: {
+  open: boolean; goalName: string
+  onClose: () => void
+  onDeposit: (amount: number) => Promise<void>
+}) {
+  const [amount,  setAmount]  = useState('')
+  const [error,   setError]   = useState('')
+  const [saving,  setSaving]  = useState(false)
+
+  const reset = () => { setAmount(''); setError('') }
+
+  const handleSubmit = async () => {
+    const n = parseFloat(amount)
+    if (!amount || isNaN(n) || n <= 0) { setError('Enter a positive amount'); return }
+    setSaving(true)
+    try {
+      await onDeposit(n)
+      reset()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to save deposit')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={() => { reset(); onClose() }} title={`Add Savings — ${goalName}`} width={360}>
+      <Input
+        label="Amount (€)"
+        type="number"
+        placeholder="e.g. 200"
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+      />
+      {error && <p style={{ color: 'var(--color-danger)', fontSize: '0.82rem' }}>{error}</p>}
+      <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+        <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
+        <Button variant="primary" onClick={handleSubmit} disabled={saving}>
+          {saving ? 'Saving…' : 'Add Savings'}
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
 // ── Savings Goal Card ─────────────────────────────────────────────────────────
 function SavingsGoalCard({
-  id, name, targetAmount, currentAmount, dueDate, onDelete,
+  id, name, targetAmount, currentAmount, dueDate, onDelete, onDeposit,
 }: {
   id: string; name: string; targetAmount: number; currentAmount: number
-  dueDate?: Date | null; onDelete: (id: string) => void
+  dueDate?: Date | null
+  onDelete:  (id: string) => void
+  onDeposit: (id: string) => void
 }) {
   const pct  = Math.round(Math.min((currentAmount / targetAmount) * 100, 100))
   const done = currentAmount >= targetAmount
@@ -139,6 +188,16 @@ function SavingsGoalCard({
           <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', background: 'rgba(0,200,150,0.08)', borderRadius: '0.375rem', border: '1px solid rgba(0,200,150,0.2)', fontSize: '0.78rem', color: 'var(--color-accent)' }}>
             Save {fmt(monthly)}/month to reach your goal in {monthsLeft} month{monthsLeft !== 1 ? 's' : ''}.
           </div>
+        )}
+
+        {!done && (
+          <Button
+            variant="primary" size="sm"
+            style={{ marginTop: '0.75rem', width: '100%' }}
+            onClick={() => onDeposit(id)}
+          >
+            + Add Savings
+          </Button>
         )}
       </div>
     </Card>
@@ -682,10 +741,11 @@ function MarkPaidModal({
 type ActiveTab = 'expense' | 'savings' | 'obligations'
 
 export default function Goals(): React.JSX.Element {
-  const { goals, spending, isLoading, create, deleteGoal } = useGoals()
+  const { goals, spending, isLoading, create, deleteGoal, reloadGoals } = useGoals()
   const [modalOpen,       setModalOpen]       = useState(false)
   const [obligationModal, setObligationModal] = useState(false)
   const [reservePlanId,   setReservePlanId]   = useState<string | null>(null)
+  const [depositGoalId,   setDepositGoalId]   = useState<string | null>(null)
   const [activeTab,       setActiveTab]       = useState<ActiveTab>('expense')
   const [editingObligation,  setEditingObligation]  = useState<SavingsGoal | null>(null)
   const [markPaidObligation, setMarkPaidObligation] = useState<SavingsGoal | null>(null)
@@ -757,8 +817,15 @@ export default function Goals(): React.JSX.Element {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
+  const handleDeposit = async (goalId: string, amount: number) => {
+    await window.api['goal:addSavings'](goalId, amount)
+    await reloadGoals()
+    setDepositGoalId(null)
+  }
+
   const expenseGoals = goals.filter((g) => g.type === 'expense')
   const savingsGoals = goals.filter((g) => g.type === 'savings')
+  const depositingGoal = savingsGoals.find((g) => g.id === depositGoalId)
 
   if (isLoading) {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size={28} /></div>
@@ -853,6 +920,7 @@ export default function Goals(): React.JSX.Element {
                     currentAmount={g.currentAmount}
                     dueDate={g.dueDate ?? null}
                     onDelete={deleteGoal}
+                    onDeposit={setDepositGoalId}
                   />
                 ))}
               </div>
@@ -895,6 +963,15 @@ export default function Goals(): React.JSX.Element {
       </Tabs.Root>
 
       <CreateGoalModal open={modalOpen} onClose={() => setModalOpen(false)} onCreate={create} />
+
+      {depositingGoal && depositingGoal.type === 'savings' && (
+        <DepositModal
+          open={!!depositGoalId}
+          goalName={depositingGoal.name}
+          onClose={() => setDepositGoalId(null)}
+          onDeposit={(amount) => handleDeposit(depositingGoal.id, amount)}
+        />
+      )}
 
       <CreateObligationModal
         open={obligationModal}
