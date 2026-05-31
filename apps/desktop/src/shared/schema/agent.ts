@@ -30,6 +30,11 @@ export const AgentResponseSchema = z.discriminatedUnion('type', [
   }),
 ])
 
+export const BulkCashInputSchema = z.object({
+  userInput: z.string().min(1),
+})
+
 export type AgentInput = z.infer<typeof AgentInputSchema>
 export type AgentAdviceInput = z.infer<typeof AgentAdviceInputSchema>
 export type AgentResponse = z.infer<typeof AgentResponseSchema>
+export type BulkCashInput = z.infer<typeof BulkCashInputSchema>

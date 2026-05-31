@@ -3,30 +3,30 @@ import { eq, and, like, or, inArray, desc, sql } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '../database'
 import { bankAccounts } from '../../shared/schema/bank'
-import { transactions } from '../../shared/schema/transaction'
+import { transactions, cashTransactions, categories } from '../../shared/schema/transaction'
 import { expenseGoals, savingsGoals, savingsPlans } from '../../shared/schema/goal'
 import { nonLiquidAssets } from '../../shared/schema/asset'
 import { investmentAssets, portfolios } from '../../shared/schema/portfolio'
-import type { AgentInput, AgentAdviceInput, AgentResponse } from '../../shared/schema'
+import type { AgentInput, AgentAdviceInput, AgentResponse, BulkCashInput } from '../../shared/schema'
 import type { AuthService } from './auth'
 
 // ── LLM provider: OpenRouter (OpenAI-compatible) ───────────────────────────────
-// Free NVIDIA reasoning model by default — no credits required. Override the
-// model with OPENROUTER_MODEL. Other free options:
-//   nvidia/llama-3.3-nemotron-super-49b-v1:free   (faster)
-//   nvidia/llama-3.1-nemotron-nano-8b-v1:free     (lightweight)
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
 const DEFAULT_MODEL = 'nvidia/nemotron-3-super-120b-a12b:free'
 
-// Fallback prompt for models/endpoints that don't support forced tool_choice —
-// asks for the same fields as ENTITY_EXTRACTION_TOOL but as a bare JSON object.
 const EXTRACTION_JSON_SYSTEM =
   'You are a financial entity extractor. Respond with ONLY a JSON object (no prose, no markdown fences) ' +
   'with keys: entityType, amount, currency, merchant, description, date (YYYY-MM-DD), category, name, ' +
   'goalType (expense_budget|savings), symbol, quantity, assetType (stock|etf|bond|crypto|other). ' +
   'Keep entityType exactly as given by the user. Use null for any field you cannot infer.'
 
-// ── NER tool ──────────────────────────────────────────────────────────────────
+const BULK_CASH_JSON_SYSTEM =
+  'You are a financial transaction extractor. Respond with ONLY a JSON object (no prose, no markdown fences) ' +
+  'with a single key "transactions" containing an array. Each item: ' +
+  '{"type":"expense"|"income","amount":number,"description":string|null,"category":string|null,"date":"YYYY-MM-DD"|null}. ' +
+  'Use today\'s date if no date is mentioned. Amount is always positive.'
+
+// ── NER tool — single entity ──────────────────────────────────────────────────
 
 const ENTITY_EXTRACTION_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
   type: 'function',
@@ -43,7 +43,7 @@ const ENTITY_EXTRACTION_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
         },
         amount:      { type: 'number',  description: 'Primary monetary amount (positive)' },
         currency:    { type: 'string',  description: 'ISO currency code, default EUR' },
-        merchant:    { type: 'string',  description: 'Merchant or payee name (expenses/income)' },
+        merchant:    { type: 'string',  description: 'Merchant, payee, or what the money was for' },
         description: { type: 'string',  description: 'Free-text description or note' },
         date:        { type: 'string',  description: 'Date YYYY-MM-DD, null if not mentioned' },
         category:    { type: 'string',  description: 'Category name or asset category' },
@@ -66,7 +66,38 @@ const ENTITY_EXTRACTION_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
   },
 }
 
-// ── Extracted entity shape ────────────────────────────────────────────────────
+// ── NER tool — bulk cash ──────────────────────────────────────────────────────
+
+const BULK_CASH_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: 'function',
+  function: {
+    name:        'extract_cash_transactions',
+    description: 'Extract one or more cash transactions from natural language. Each is an expense or income.',
+    parameters: {
+      type: 'object',
+      properties: {
+        transactions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              type:        { type: 'string', enum: ['expense', 'income'] },
+              amount:      { type: 'number', description: 'Positive amount' },
+              description: { type: 'string', description: 'What it was for or who paid/received' },
+              category:    { type: 'string', description: 'Category name if mentioned, otherwise null' },
+              date:        { type: 'string', description: 'YYYY-MM-DD — use today if not specified' },
+            },
+            required: ['type', 'amount'],
+          },
+          description: 'All cash transactions mentioned by the user',
+        },
+      },
+      required: ['transactions'],
+    },
+  },
+}
+
+// ── Extracted entity shapes ───────────────────────────────────────────────────
 
 interface ExtractedEntity {
   entityType:   string
@@ -83,15 +114,20 @@ interface ExtractedEntity {
   assetType?:   string | null
 }
 
-// ── Reasoning-model helpers ─────────────────────────────────────────────────────
+interface ExtractedCashTx {
+  type:        'expense' | 'income'
+  amount:      number
+  description?: string | null
+  category?:   string | null
+  date?:       string | null
+}
 
-// Strip an inline <think>…</think> trace some reasoning models prepend to content.
+// ── Reasoning-model helpers ───────────────────────────────────────────────────
+
 function stripReasoning(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
 }
 
-// Pull the first balanced JSON object out of free text — fallback for when a
-// model ignores tool_choice and answers in prose instead of a tool call.
 function firstJsonObject(text: string): string | null {
   const start = text.indexOf('{')
   if (start === -1) return null
@@ -106,8 +142,6 @@ function firstJsonObject(text: string): string | null {
   return null
 }
 
-// Tool call is the happy path; JSON-in-content is the fallback for models that
-// don't honour forced tool calls.
 function parseExtraction(completion: OpenAI.Chat.Completions.ChatCompletion): ExtractedEntity | null {
   const message = completion.choices[0]?.message
   const call    = message?.tool_calls?.find((c) => c.type === 'function')
@@ -122,6 +156,36 @@ function parseExtraction(completion: OpenAI.Chat.Completions.ChatCompletion): Ex
   return null
 }
 
+function parseBulkExtraction(completion: OpenAI.Chat.Completions.ChatCompletion): ExtractedCashTx[] | null {
+  const message = completion.choices[0]?.message
+  const call    = message?.tool_calls?.find((c) => c.type === 'function')
+  if (call && call.type === 'function') {
+    try {
+      const parsed = JSON.parse(call.function.arguments) as { transactions?: ExtractedCashTx[] }
+      if (Array.isArray(parsed.transactions)) return parsed.transactions
+    } catch { /* fall through */ }
+  }
+  const content = typeof message?.content === 'string' ? stripReasoning(message.content) : ''
+  const json    = content ? firstJsonObject(content) : null
+  if (json) {
+    try {
+      const parsed = JSON.parse(json) as { transactions?: ExtractedCashTx[] }
+      if (Array.isArray(parsed.transactions)) return parsed.transactions
+    } catch { /* ignore */ }
+  }
+  return null
+}
+
+// ── Per-entity display field allowlists ──────────────────────────────────────
+
+const ENTITY_DISPLAY_KEYS: Record<string, string[]> = {
+  expense:    ['entityType', 'amount', 'currency', 'merchant', 'description', 'date', 'category'],
+  income:     ['entityType', 'amount', 'currency', 'merchant', 'description', 'date', 'category'],
+  goal:       ['entityType', 'name', 'goalType', 'amount', 'currency', 'date'],
+  investment: ['entityType', 'name', 'symbol', 'quantity', 'amount', 'currency', 'assetType'],
+  asset:      ['entityType', 'name', 'category', 'amount', 'currency', 'date'],
+}
+
 // ── Field validation ──────────────────────────────────────────────────────────
 
 function getMissingFields(entity: ExtractedEntity, action: string): string[] {
@@ -133,8 +197,7 @@ function getMissingFields(entity: ExtractedEntity, action: string): string[] {
   switch (entity.entityType) {
     case 'expense':
     case 'income':
-      if (!entity.amount)   m.push('amount')
-      if (!entity.merchant) m.push('merchant or source')
+      if (!entity.amount) m.push('amount')
       break
     case 'goal':
       if (!entity.name)   m.push('goal name')
@@ -152,11 +215,23 @@ function getMissingFields(entity: ExtractedEntity, action: string): string[] {
   return m
 }
 
+// ── Category lookup helper ────────────────────────────────────────────────────
+
+async function findCategoryId(name: string | null | undefined): Promise<string | null> {
+  if (!name) return null
+  const [cat] = await db.select({ id: categories.id })
+    .from(categories)
+    .where(like(categories.name, `%${name}%`))
+    .limit(1)
+  return cat?.id ?? null
+}
+
 // ── Service interface ─────────────────────────────────────────────────────────
 
 export interface AgentServiceInterface {
   process(input: AgentInput): Promise<AgentResponse>
   advise(input: AgentAdviceInput): Promise<AgentResponse>
+  processBulkCash(input: BulkCashInput): Promise<AgentResponse>
 }
 
 // ── Real agent (OpenRouter LLM + DB) ───────────────────────────────────────────
@@ -174,7 +249,6 @@ export class AgentService implements AgentServiceInterface {
       baseURL: OPENROUTER_BASE_URL,
       apiKey,
       defaultHeaders: {
-        // Required/recommended by OpenRouter for attribution.
         'HTTP-Referer': 'https://omnifin.app',
         'X-Title':      'OmniFin',
       },
@@ -182,7 +256,7 @@ export class AgentService implements AgentServiceInterface {
     this.model = model
   }
 
-  // ── RAG context builder — reads real user data from DB ──────────────────────
+  // ── RAG context builder ───────────────────────────────────────────────────
 
   private async buildUserContext(userId: string): Promise<{ text: string; balance: number }> {
     const accounts = await db.select().from(bankAccounts).where(eq(bankAccounts.userId, userId))
@@ -203,6 +277,12 @@ export class AgentService implements AgentServiceInterface {
           .limit(10)
       : []
 
+    const recentCash = await db.select({ description: cashTransactions.description, amount: cashTransactions.amount, date: cashTransactions.date })
+      .from(cashTransactions)
+      .where(eq(cashTransactions.userId, userId))
+      .orderBy(desc(cashTransactions.date))
+      .limit(5)
+
     const [expGoals, savGoals, obligations, nlAssets, invAssets] = await Promise.all([
       db.select({ name: expenseGoals.name, limitAmount: expenseGoals.limitAmount, period: expenseGoals.period })
         .from(expenseGoals).where(eq(expenseGoals.userId, userId)),
@@ -216,33 +296,32 @@ export class AgentService implements AgentServiceInterface {
         .from(investmentAssets).innerJoin(portfolios, eq(investmentAssets.portfolioId, portfolios.id)).where(eq(portfolios.userId, userId)),
     ])
 
-    const txLine  = recentTxs.length > 0
+    const txLine   = recentTxs.length > 0
       ? recentTxs.map((t) => `${t.merchant} €${Math.abs(t.amount).toFixed(2)} (${t.amount < 0 ? 'out' : 'in'})`).join('; ')
       : 'none'
-
-    const expLine = expGoals.length > 0
+    const cashLine = recentCash.length > 0
+      ? recentCash.map((t) => `${t.description ?? 'cash'} €${Math.abs(t.amount).toFixed(2)} (${t.amount < 0 ? 'out' : 'in'})`).join('; ')
+      : 'none'
+    const expLine  = expGoals.length > 0
       ? expGoals.map((g) => `${g.name}: limit €${g.limitAmount}/${g.period}`).join(', ')
       : 'none'
-
-    const savLine = savGoals.length > 0
+    const savLine  = savGoals.length > 0
       ? savGoals.map((g) => `${g.name}: €${g.currentAmount}/€${g.targetAmount}`).join(', ')
       : 'none'
-
-    const obLine  = obligations.length > 0
+    const obLine   = obligations.length > 0
       ? obligations.map((o) => `${o.name}: €${o.reservedAmount}/€${o.amount}`).join(', ')
       : 'none'
-
-    const invLine = invAssets.length > 0
+    const invLine  = invAssets.length > 0
       ? invAssets.map((a) => `${a.name} (${a.symbol}, ${a.assetType}): ${a.quantity} @ €${a.currentPrice} = €${(a.quantity * a.currentPrice).toFixed(2)}`).join('; ')
       : 'none'
-
-    const nlLine  = nlAssets.length > 0
+    const nlLine   = nlAssets.length > 0
       ? nlAssets.map((a) => `${a.name} (${a.category}): €${a.estimatedValue.toFixed(2)}`).join('; ')
       : 'none'
 
     const text = [
       `Bank balance: €${balance.toFixed(2)} (${accounts.length} account${accounts.length !== 1 ? 's' : ''})`,
-      `Recent transactions: ${txLine}`,
+      `Recent bank transactions: ${txLine}`,
+      `Recent cash transactions: ${cashLine}`,
       `Expense budgets: ${expLine}`,
       `Savings goals: ${savLine}`,
       `Obligations: ${obLine}`,
@@ -253,35 +332,31 @@ export class AgentService implements AgentServiceInterface {
     return { text, balance }
   }
 
-  // ── Entity persistence — ADD and DELETE paths ───────────────────────────────
+  // ── Entity persistence — ADD and DELETE ───────────────────────────────────
 
   private async persistEntity(entity: ExtractedEntity, action: 'ADD' | 'DELETE', userId: string): Promise<string> {
     const search = entity.name ?? entity.merchant ?? entity.description ?? ''
 
-    // ── ADD ──────────────────────────────────────────────────────────────────
+    // ── ADD ────────────────────────────────────────────────────────────────
     if (action === 'ADD') {
       switch (entity.entityType) {
 
+        // expense and income → cash_transactions (no bank account needed)
         case 'expense':
         case 'income': {
-          const [account] = await db.select({ id: bankAccounts.id })
-            .from(bankAccounts).where(eq(bankAccounts.userId, userId)).limit(1)
-          if (!account) throw new Error('No bank account connected. Please connect an account first.')
-          const id = createId()
+          const id     = createId()
           const amount = entity.entityType === 'expense'
             ? -Math.abs(entity.amount!)
             :  Math.abs(entity.amount!)
-          await db.insert(transactions).values({
+          const categoryId = await findCategoryId(entity.category)
+          await db.insert(cashTransactions).values({
             id,
-            accountId:   account.id,
+            userId,
             amount,
-            currency:    entity.currency ?? 'EUR',
-            merchant:    entity.merchant ?? entity.description ?? (entity.entityType === 'income' ? 'Income' : 'Expense'),
-            description: entity.description ?? null,
-            categoryId:  null,
-            status:      'pending',
-            date:        entity.date ? new Date(entity.date) : new Date(),
-            createdAt:   new Date(),
+            description: entity.merchant ?? entity.description ?? null,
+            categoryId,
+            date:      entity.date ? new Date(entity.date) : new Date(),
+            createdAt: new Date(),
           })
           return id
         }
@@ -321,7 +396,7 @@ export class AgentService implements AgentServiceInterface {
             })
             portfolio = { id: pid }
           }
-          const id  = createId()
+          const id    = createId()
           const qty   = entity.quantity ?? 1
           const price = entity.amount   ?? 0
           await db.insert(investmentAssets).values({
@@ -362,23 +437,24 @@ export class AgentService implements AgentServiceInterface {
       }
     }
 
-    // ── DELETE ───────────────────────────────────────────────────────────────
+    // ── DELETE ─────────────────────────────────────────────────────────────
     if (!search) throw new Error('Please describe what you want to delete.')
 
     switch (entity.entityType) {
 
+      // expense and income → search cash_transactions
       case 'expense':
       case 'income': {
-        const [account] = await db.select({ id: bankAccounts.id })
-          .from(bankAccounts).where(eq(bankAccounts.userId, userId)).limit(1)
-        if (!account) throw new Error('No bank account connected.')
-        const [tx] = await db.select({ id: transactions.id })
-          .from(transactions)
-          .where(and(eq(transactions.accountId, account.id), like(transactions.merchant, `%${search}%`)))
-          .orderBy(desc(transactions.date))
+        const [tx] = await db.select({ id: cashTransactions.id })
+          .from(cashTransactions)
+          .where(and(
+            eq(cashTransactions.userId, userId),
+            like(cashTransactions.description, `%${search}%`),
+          ))
+          .orderBy(desc(cashTransactions.date))
           .limit(1)
-        if (!tx) throw new Error(`No transaction matching "${search}" found.`)
-        await db.delete(transactions).where(eq(transactions.id, tx.id))
+        if (!tx) throw new Error(`No cash transaction matching "${search}" found.`)
+        await db.delete(cashTransactions).where(eq(cashTransactions.id, tx.id))
         return 'deleted'
       }
 
@@ -432,15 +508,13 @@ export class AgentService implements AgentServiceInterface {
     }
   }
 
-  // ── NER extraction — forced tool call with a no-tools JSON fallback ─────────
-  // Free reasoning models vary: some honour forced tool_choice, some reject it
-  // outright (HTTP 404). Try the tool path first, then fall back to plain JSON.
+  // ── NER extraction — single entity ───────────────────────────────────────
+
   private async extractEntity(input: AgentInput): Promise<ExtractedEntity | null> {
     const user = {
       role:    'user' as const,
       content: `Action: ${input.action}\nEntity type: ${input.entityType}\nUser says: "${input.userInput}"`,
     }
-
     try {
       const completion = await this.client.chat.completions.create({
         model:       this.model,
@@ -454,7 +528,7 @@ export class AgentService implements AgentServiceInterface {
       })
       const parsed = parseExtraction(completion)
       if (parsed) return parsed
-    } catch { /* model/endpoint may not support tools or tool_choice — fall through */ }
+    } catch { /* model/endpoint may not support tools — fall through */ }
 
     const fallback = await this.client.chat.completions.create({
       model:      this.model,
@@ -464,12 +538,42 @@ export class AgentService implements AgentServiceInterface {
     return parseExtraction(fallback)
   }
 
-  // ── Main process ──────────────────────────────────────────────────────────────
+  // ── NER extraction — bulk cash ────────────────────────────────────────────
+
+  private async extractBulkCash(userInput: string): Promise<ExtractedCashTx[] | null> {
+    const today = new Date().toISOString().slice(0, 10)
+    const user  = {
+      role:    'user' as const,
+      content: `Today is ${today}. User says: "${userInput}"`,
+    }
+    try {
+      const completion = await this.client.chat.completions.create({
+        model:       this.model,
+        max_tokens:  1024,
+        messages:    [
+          { role: 'system', content: 'You are a cash transaction extractor. Call extract_cash_transactions with every expense or income mentioned. If no date is given, use today. Amount is always positive.' },
+          user,
+        ],
+        tools:       [BULK_CASH_TOOL],
+        tool_choice: { type: 'function', function: { name: 'extract_cash_transactions' } },
+      })
+      const parsed = parseBulkExtraction(completion)
+      if (parsed) return parsed
+    } catch { /* fall through */ }
+
+    const fallback = await this.client.chat.completions.create({
+      model:      this.model,
+      max_tokens: 1024,
+      messages:   [{ role: 'system', content: BULK_CASH_JSON_SYSTEM }, user],
+    })
+    return parseBulkExtraction(fallback)
+  }
+
+  // ── Main process — single entity ──────────────────────────────────────────
 
   async process(input: AgentInput): Promise<AgentResponse> {
     const userId = this.auth.requireUserId()
 
-    // Step 1: NER extraction
     let entity: ExtractedEntity
     try {
       const parsed = await this.extractEntity(input)
@@ -479,26 +583,22 @@ export class AgentService implements AgentServiceInterface {
       return { type: 'error', message: `Extraction failed: ${err instanceof Error ? err.message : String(err)}` }
     }
 
-    // Step 2: Validate required fields
     const missing = getMissingFields(entity, input.action)
     if (missing.length > 0) {
       return { type: 'clarification_needed', message: `Please provide: ${missing.join(', ')}.`, missing }
     }
 
-    // Step 3: Build RAG context from real DB data
     let context = { text: 'No financial data available yet.', balance: 0 }
     try { context = await this.buildUserContext(userId) } catch { /* proceed without context */ }
 
-    // Step 3b: Alt Flow 2 — low-balance warning for expenses
     let balanceWarning = ''
     if (input.action === 'ADD' && input.entityType === 'expense' && entity.amount) {
       const after = context.balance - entity.amount
       if (after < 0) {
-        balanceWarning = ` IMPORTANT: This €${entity.amount} expense would push the user's balance negative (current: €${context.balance.toFixed(2)}). Warn them strongly.`
+        balanceWarning = ` IMPORTANT: This €${entity.amount} expense would push the user's bank balance negative (current: €${context.balance.toFixed(2)}). Warn them.`
       }
     }
 
-    // Step 4: Persist to DB (with implicit rollback — no partial state)
     let persistedId: string
     try {
       persistedId = await this.persistEntity(entity, input.action, userId)
@@ -506,29 +606,32 @@ export class AgentService implements AgentServiceInterface {
       return { type: 'error', message: err instanceof Error ? err.message : 'Failed to save to database.' }
     }
 
-    // Step 5: Generate personalized advice using real context
     let advice = ''
     try {
       const adviceResp = await this.client.chat.completions.create({
         model:      this.model,
         max_tokens: 512,
         messages:   [
-          { role: 'system', content: `You are a personal finance assistant. Give 2-3 sentences of specific, personalized advice based on the user's actual financial data. Be direct and practical. Reply with plain prose only — no markdown, no preamble.${balanceWarning}` },
+          { role: 'system', content: `You are a personal finance assistant. Give 2-3 sentences of specific, personalised advice based on the user's actual financial data. Be direct and practical. Reply with plain prose only — no markdown, no preamble.${balanceWarning}` },
           { role: 'user',   content: `User's financial profile:\n${context.text}\n\nAction: ${input.action === 'ADD' ? 'Added' : 'Deleted'} ${input.entityType}: ${JSON.stringify(
             Object.fromEntries(Object.entries(entity).filter(([, v]) => v !== null && v !== undefined))
-          )}.\n\nGive personalized advice.` },
+          )}.\n\nGive personalised advice.` },
         ],
       })
       const content = adviceResp.choices[0]?.message?.content
       advice = typeof content === 'string' ? stripReasoning(content) : ''
     } catch { /* advice is optional */ }
 
-    const isDeleted = persistedId === 'deleted'
+    const isDeleted  = persistedId === 'deleted'
+    const allowKeys  = ENTITY_DISPLAY_KEYS[entity.entityType] ?? Object.keys(entity)
+    const displayData = Object.fromEntries(
+      Object.entries(entity).filter(([k, v]) => allowKeys.includes(k) && v !== null && v !== undefined && v !== 0),
+    )
     return {
       type:    'success',
       message: advice || (isDeleted ? 'Entry removed from your records.' : 'Saved to your records.'),
       data:    {
-        ...Object.fromEntries(Object.entries(entity).filter(([, v]) => v !== null && v !== undefined)),
+        ...displayData,
         _persisted: !isDeleted,
         _deleted:   isDeleted,
         ...(isDeleted ? {} : { _id: persistedId }),
@@ -536,12 +639,70 @@ export class AgentService implements AgentServiceInterface {
     }
   }
 
-  // ── Advice on a specific existing asset (UC7) ───────────────────────────────
+  // ── Bulk cash entry ───────────────────────────────────────────────────────
+
+  async processBulkCash(input: BulkCashInput): Promise<AgentResponse> {
+    const userId = this.auth.requireUserId()
+
+    let extracted: ExtractedCashTx[]
+    try {
+      const result = await this.extractBulkCash(input.userInput)
+      if (!result || result.length === 0) {
+        return { type: 'error', message: 'Could not find any transactions in your message. Try: "coffee 3, lunch 12, bus 2 today".' }
+      }
+      extracted = result.filter((t) => t.amount > 0)
+    } catch (err) {
+      return { type: 'error', message: `Extraction failed: ${err instanceof Error ? err.message : String(err)}` }
+    }
+
+    const today = new Date()
+    const saved: ExtractedCashTx[] = []
+    for (const tx of extracted) {
+      try {
+        const categoryId = await findCategoryId(tx.category)
+        await db.insert(cashTransactions).values({
+          id:          createId(),
+          userId,
+          amount:      tx.type === 'expense' ? -Math.abs(tx.amount) : Math.abs(tx.amount),
+          description: tx.description ?? null,
+          categoryId,
+          date:        tx.date ? new Date(tx.date) : today,
+          createdAt:   today,
+        })
+        saved.push(tx)
+      } catch { /* skip individual failures, continue with the rest */ }
+    }
+
+    if (saved.length === 0) {
+      return { type: 'error', message: 'Failed to save any transactions. Please try again.' }
+    }
+
+    const netAmount = saved.reduce((s, t) => t.type === 'expense' ? s - t.amount : s + t.amount, 0)
+    const expenseCount = saved.filter((t) => t.type === 'expense').length
+    const incomeCount  = saved.filter((t) => t.type === 'income').length
+
+    const parts: string[] = []
+    if (expenseCount > 0) parts.push(`${expenseCount} expense${expenseCount !== 1 ? 's' : ''}`)
+    if (incomeCount  > 0) parts.push(`${incomeCount} income${incomeCount !== 1 ? 's' : ''}`)
+    const summary = `Saved ${parts.join(' and ')}. Net: ${netAmount >= 0 ? '+' : ''}€${Math.abs(netAmount).toFixed(2)}.`
+
+    return {
+      type:    'success',
+      message: summary,
+      data:    {
+        _bulk:        true,
+        _persisted:   true,
+        count:        saved.length,
+        transactions: saved,
+      },
+    }
+  }
+
+  // ── Advice on a specific existing asset ───────────────────────────────────
 
   async advise(input: AgentAdviceInput): Promise<AgentResponse> {
     const userId = this.auth.requireUserId()
 
-    // Look up the chosen asset, scoped to the current user.
     let assetDetail: string
     let assetLabel:  string
     let data: Record<string, unknown>
@@ -577,7 +738,6 @@ export class AgentService implements AgentServiceInterface {
       return { type: 'error', message: `Could not load the asset: ${err instanceof Error ? err.message : String(err)}` }
     }
 
-    // Ground the advice in the user's full financial picture.
     let context = { text: 'No financial data available yet.', balance: 0 }
     try { context = await this.buildUserContext(userId) } catch { /* proceed without context */ }
 
@@ -610,7 +770,7 @@ export class MockAgentService implements AgentServiceInterface {
   async process(input: AgentInput): Promise<AgentResponse> {
     return {
       type:    'success',
-      message: `[Mock] ${input.action} ${input.entityType} noted. Set OPENROUTER_API_KEY to enable real AI processing and database writes.`,
+      message: `[Mock] ${input.action} ${input.entityType} noted. Set OPENROUTER_API_KEY to enable real AI processing.`,
       data:    { entityType: input.entityType, userInput: input.userInput, _persisted: false },
     }
   }
@@ -620,6 +780,14 @@ export class MockAgentService implements AgentServiceInterface {
       type:    'success',
       message: `[Mock] Advice for your ${input.assetKind === 'investment' ? 'investment' : 'asset'} would appear here. Set OPENROUTER_API_KEY to enable real AI advice.`,
       data:    { _advice: true, assetId: input.assetId },
+    }
+  }
+
+  async processBulkCash(input: BulkCashInput): Promise<AgentResponse> {
+    return {
+      type:    'success',
+      message: `[Mock] Bulk cash entry noted: "${input.userInput.slice(0, 60)}…". Set OPENROUTER_API_KEY to enable real extraction.`,
+      data:    { _bulk: true, _persisted: false, count: 0, transactions: [] },
     }
   }
 }
