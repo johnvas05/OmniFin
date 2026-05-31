@@ -63,6 +63,9 @@ function setupWindowApi(obligationList = [OBLIGATION]) {
       'obligation:create':  vi.fn().mockResolvedValue(OBLIGATION),
       'obligation:reserve': vi.fn().mockResolvedValue(undefined),
       'obligation:delete':  vi.fn().mockResolvedValue(undefined),
+      // Startup side-effects fired from a mount effect (UC: expired-goal sweep + alerts)
+      'goal:sweepExpired':       vi.fn().mockResolvedValue(undefined),
+      'obligation:checkAlerts':  vi.fn().mockResolvedValue([]),
     },
     writable:     true,
     configurable: true,

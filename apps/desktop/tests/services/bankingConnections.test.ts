@@ -30,12 +30,19 @@ function bankRow(o: Record<string, unknown> = {}) {
 // ── UC8 connection status + auth-error flow ───────────────────────────────────
 describe('DatabaseBankingService — connections & re-auth (UC8)', () => {
   const authService = { requireUserId: vi.fn(() => 'user-1') } as any
-  const mockBankApi = { authenticate: vi.fn() } as any
+  const mockBankApi = { authenticate: vi.fn(), getByIban: vi.fn() } as any
   let svc: DatabaseBankingService
+
+  // getAccounts()/reauth() enrich the local row with live bank data via getByIban.
+  const liveResult = {
+    account: { id: 'bank-1', bankName: 'Alpha Bank', iban: 'GR1601101250000000012300695', balance: 1000, currency: 'EUR' },
+    transactions: [] as unknown[],
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
     authService.requireUserId.mockReturnValue('user-1')
+    mockBankApi.getByIban.mockResolvedValue(liveResult)
     svc = new DatabaseBankingService(authService, mockBankApi)
   })
 
@@ -67,12 +74,11 @@ describe('DatabaseBankingService — connections & re-auth (UC8)', () => {
     })
 
     it('syncs normally when the session is healthy', async () => {
-      vi.mocked(db.update).mockReturnValue(q() as any)
       vi.mocked(db.select)
         .mockReturnValueOnce(q([]) as any)  // getTransactions rows
         .mockReturnValueOnce(q([]) as any)  // merchant mappings
-      await svc.sync('acct-1')
-      expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1)
+      // A healthy session resolves to the account's transactions without throwing.
+      await expect(svc.sync('acct-1')).resolves.toEqual([])
     })
   })
 

@@ -97,7 +97,12 @@ describe('DatabaseGoalsService', () => {
 
   // ── create() ────────────────────────────────────────────────────────────────
   describe('create()', () => {
-    beforeEach(() => { dbMock.insert.mockReturnValue(makeChain([])) })
+    beforeEach(() => {
+      dbMock.insert.mockReturnValue(makeChain([]))
+      // UC5 Alt Flow 1 duplicate-name guard runs a SELECT before inserting;
+      // an empty result means "no duplicate", so creation proceeds.
+      dbMock.select.mockReturnValue(makeChain([]))
+    })
 
     it('creates a savings goal and returns it with currentAmount 0', async () => {
       createIdMock.mockReturnValue('sg-new')
@@ -126,6 +131,21 @@ describe('DatabaseGoalsService', () => {
     it('defaults period to monthly when not provided', async () => {
       const goal = await svc.create({ type: 'expense', name: 'Misc', limitAmount: 100, period: 'monthly' })
       expect(goal.type === 'expense' && goal.period).toBe('monthly')
+    })
+
+    // UC5 Alt Flow 1 — duplicate-name guard (case-insensitive) throw paths
+    it('rejects a duplicate expense goal name and skips the insert', async () => {
+      dbMock.select.mockReturnValue(makeChain([{ id: 'existing' }]))
+      await expect(svc.create({ type: 'expense', name: 'Dining', limitAmount: 200, period: 'monthly' }))
+        .rejects.toThrow(/already exists/i)
+      expect(dbMock.insert).not.toHaveBeenCalled()
+    })
+
+    it('rejects a duplicate savings goal name and skips the insert', async () => {
+      dbMock.select.mockReturnValue(makeChain([{ id: 'existing' }]))
+      await expect(svc.create({ type: 'savings', name: 'Vacation', targetAmount: 3000 }))
+        .rejects.toThrow(/already exists/i)
+      expect(dbMock.insert).not.toHaveBeenCalled()
     })
   })
 

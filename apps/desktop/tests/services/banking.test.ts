@@ -34,13 +34,22 @@ function q(result: unknown = []) {
   return chain
 }
 
-// ── Row-builder helpers ───────────────────────────────────────────────────────
+// ── Row / live-data builders ──────────────────────────────────────────────────
+// `bankRow` is a row from the local `bank_accounts` table (only id/iban/label are
+// read by the service). `live` is what the mock open-banking API returns.
 
 function bankRow(o: Record<string, unknown> = {}) {
+  return { id: 'acct-1', userId: 'user-1', iban: 'GR1601101250000000012300695', label: null, createdAt: new Date(), ...o }
+}
+
+function live(o: Record<string, unknown> = {}) {
   return {
-    id: 'acct-1', bankName: 'Alpha Bank', iban: 'GR1601101250000000012300695',
-    balance: 1000, currency: 'EUR', label: null, createdAt: new Date(),
-    ...o,
+    account: {
+      id: 'bank-1', bankName: 'Alpha Bank', iban: 'GR1601101250000000012300695',
+      balance: 1000, currency: 'EUR', fullName: 'Alice',
+      ...o,
+    },
+    transactions: [] as unknown[],
   }
 }
 
@@ -53,7 +62,7 @@ function txRow(o: Record<string, unknown> = {}) {
   }
 }
 
-// ── validateIbanChecksum (pure — no mocks needed) ─────────────────────────────
+// ── validateIbanChecksum (pure — no mocks needed; Layer-1 boundary cases) ──────
 
 describe('validateIbanChecksum', () => {
   it('accepts a valid UK IBAN', () => {
@@ -92,21 +101,25 @@ describe('validateIbanChecksum', () => {
 // ── DatabaseBankingService ────────────────────────────────────────────────────
 
 describe('DatabaseBankingService', () => {
+  const authService = { requireUserId: vi.fn(() => 'user-1') } as any
+  const mockBankApi = { authenticate: vi.fn(), getByIban: vi.fn() } as any
   let svc: DatabaseBankingService
 
   beforeEach(() => {
     vi.clearAllMocks()
-    svc = new DatabaseBankingService()
+    authService.requireUserId.mockReturnValue('user-1')
+    mockBankApi.getByIban.mockResolvedValue(live())
+    svc = new DatabaseBankingService(authService, mockBankApi)
   })
 
   // ── getAccounts ─────────────────────────────────────────────────────────────
 
   describe('getAccounts', () => {
-    it('returns mapped accounts', async () => {
+    it('returns mapped accounts (live bank data merged with local row)', async () => {
       vi.mocked(db.select).mockReturnValue(q([bankRow()]) as any)
       const result = await svc.getAccounts()
       expect(result).toHaveLength(1)
-      expect(result[0]).toMatchObject({ bankName: 'Alpha Bank', balance: 1000 })
+      expect(result[0]).toMatchObject({ bankName: 'Alpha Bank', balance: 1000, currency: 'EUR' })
     })
 
     it('maps label: null to undefined', async () => {
@@ -121,12 +134,19 @@ describe('DatabaseBankingService', () => {
       expect(acct?.label).toBe('Savings')
     })
 
+    it('falls back to defaults when the bank has no live data', async () => {
+      vi.mocked(db.select).mockReturnValue(q([bankRow()]) as any)
+      mockBankApi.getByIban.mockResolvedValueOnce(null)
+      const [acct] = await svc.getAccounts()
+      expect(acct).toMatchObject({ bankName: '', balance: 0, currency: 'EUR' })
+    })
+
     it('returns empty array when no accounts exist', async () => {
       vi.mocked(db.select).mockReturnValue(q([]) as any)
       expect(await svc.getAccounts()).toEqual([])
     })
 
-    it('returns multiple accounts in insertion order', async () => {
+    it('returns multiple accounts in row order', async () => {
       const rows = [bankRow({ id: 'a1' }), bankRow({ id: 'a2' })]
       vi.mocked(db.select).mockReturnValue(q(rows) as any)
       const result = await svc.getAccounts()
@@ -137,42 +157,52 @@ describe('DatabaseBankingService', () => {
   // ── connect ─────────────────────────────────────────────────────────────────
 
   describe('connect', () => {
-    it('returns new account with the generated cuid', async () => {
+    it('returns a new account with the generated cuid and live data', async () => {
+      mockBankApi.authenticate.mockResolvedValueOnce(live({ bankName: 'Eurobank', balance: 2500 }))
+      vi.mocked(db.select).mockReturnValueOnce(q([]) as any) // no existing connection
       vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Eurobank', iban: 'GB29NWBK60161331926819', initialBalance: 2500 })
+      const result = await svc.connect({ bankName: 'Eurobank', username: 'u', password: 'p' })
       expect(result.id).toBe('mock-cuid-001')
       expect(result.bankName).toBe('Eurobank')
       expect(result.balance).toBe(2500)
     })
 
-    it('defaults balance to 0 when initialBalance is omitted', async () => {
-      vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Test', iban: 'GB29NWBK60161331926819' })
-      expect(result.balance).toBe(0)
-    })
-
-    it('defaults currency to EUR when not supplied', async () => {
-      vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Test', iban: 'GB29NWBK60161331926819' })
-      expect(result.currency).toBe('EUR')
-    })
-
-    it('passes explicit currency through', async () => {
-      vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Test', iban: 'GB29NWBK60161331926819', currency: 'USD' })
-      expect(result.currency).toBe('USD')
-    })
-
     it('passes label through when supplied', async () => {
+      mockBankApi.authenticate.mockResolvedValueOnce(live())
+      vi.mocked(db.select).mockReturnValueOnce(q([]) as any)
       vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Test', iban: 'GB29NWBK60161331926819', label: 'Main' })
+      const result = await svc.connect({ bankName: 'Alpha Bank', username: 'u', password: 'p', label: 'Main' })
       expect(result.label).toBe('Main')
     })
 
     it('label is undefined when omitted', async () => {
+      mockBankApi.authenticate.mockResolvedValueOnce(live())
+      vi.mocked(db.select).mockReturnValueOnce(q([]) as any)
       vi.mocked(db.insert).mockReturnValue(q() as any)
-      const result = await svc.connect({ bankName: 'Test', iban: 'GB29NWBK60161331926819' })
+      const result = await svc.connect({ bankName: 'Alpha Bank', username: 'u', password: 'p' })
       expect(result.label).toBeUndefined()
+    })
+
+    it('throws when an account with the same IBAN is already connected', async () => {
+      mockBankApi.authenticate.mockResolvedValueOnce(live())
+      vi.mocked(db.select).mockReturnValueOnce(q([{ id: 'existing' }]) as any) // existing connection
+      await expect(svc.connect({ bankName: 'Alpha Bank', username: 'u', password: 'p' }))
+        .rejects.toThrow(/already connected/i)
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    })
+
+    it('bulk-imports transactions and auto-categorises by merchant mapping', async () => {
+      mockBankApi.authenticate.mockResolvedValueOnce({
+        account: live().account,
+        transactions: [{ amount: -12, currency: 'EUR', merchant: 'Netflix', description: '', date: new Date() }],
+      })
+      vi.mocked(db.select)
+        .mockReturnValueOnce(q([]) as any)                                         // existing check
+        .mockReturnValueOnce(q([{ merchantKey: 'netflix', categoryId: 'cat-subs' }]) as any) // mappings
+      vi.mocked(db.insert).mockReturnValue(q() as any)
+      await svc.connect({ bankName: 'Alpha Bank', username: 'u', password: 'p' })
+      // one insert for the transactions batch, one for the account row
+      expect(vi.mocked(db.insert)).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -245,13 +275,17 @@ describe('DatabaseBankingService', () => {
     })
   })
 
-  // ── getTotalBalance ──────────────────────────────────────────────────────────
+  // ── getTotalBalance (derived from getAccounts → live balances) ────────────────
 
   describe('getTotalBalance', () => {
     it('sums balances across all accounts', async () => {
       vi.mocked(db.select).mockReturnValue(
-        q([{ balance: 1000 }, { balance: 2500 }, { balance: 500 }]) as any,
+        q([bankRow({ id: 'a1' }), bankRow({ id: 'a2' }), bankRow({ id: 'a3' })]) as any,
       )
+      mockBankApi.getByIban
+        .mockResolvedValueOnce(live({ balance: 1000 }))
+        .mockResolvedValueOnce(live({ balance: 2500 }))
+        .mockResolvedValueOnce(live({ balance: 500 }))
       expect(await svc.getTotalBalance()).toBe(4000)
     })
 
@@ -261,9 +295,10 @@ describe('DatabaseBankingService', () => {
     })
 
     it('handles negative balances (overdraft)', async () => {
-      vi.mocked(db.select).mockReturnValue(
-        q([{ balance: 3000 }, { balance: -500 }]) as any,
-      )
+      vi.mocked(db.select).mockReturnValue(q([bankRow({ id: 'a1' }), bankRow({ id: 'a2' })]) as any)
+      mockBankApi.getByIban
+        .mockResolvedValueOnce(live({ balance: 3000 }))
+        .mockResolvedValueOnce(live({ balance: -500 }))
       expect(await svc.getTotalBalance()).toBe(2500)
     })
   })
@@ -281,14 +316,18 @@ describe('DatabaseBankingService', () => {
   // ── sync ─────────────────────────────────────────────────────────────────────
 
   describe('sync', () => {
-    it('calls db.update and then returns transactions', async () => {
-      vi.mocked(db.update).mockReturnValue(q() as any)
+    it('returns transactions when the session is healthy', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(q([txRow()]) as any)
         .mockReturnValueOnce(q([]) as any)
       const result = await svc.sync('acct-1')
-      expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1)
       expect(result).toHaveLength(1)
+    })
+
+    it('throws AUTH_ERROR once the session has been expired', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(q([{ id: 'acct-1' }]) as any) // expireSession ownership lookup
+      await svc.expireSession('acct-1')
+      await expect(svc.sync('acct-1')).rejects.toThrow(/AUTH_ERROR/)
     })
   })
 })

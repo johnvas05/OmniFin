@@ -1,178 +1,201 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { AgentService, MockAgentService } from '../../src/main/services/agent'
 
-// ── Mock @anthropic-ai/sdk ────────────────────────────────────────────────────
-const { createMsgMock, AnthropicMock } = vi.hoisted(() => {
-  const createMsgMock = vi.fn()
-  // Must use a regular function (not arrow) so `new Anthropic()` works as a constructor
+// ── Mock the database BEFORE importing the service ────────────────────────────
+// agent.ts imports `db` from ../database, whose module-load asserts DB_* env vars.
+// Mocking it keeps these unit tests hermetic (no MySQL, no env required).
+vi.mock('../../src/main/database', () => ({
+  db: {
+    select:  vi.fn(),
+    insert:  vi.fn(),
+    update:  vi.fn(),
+    delete:  vi.fn(),
+    execute: vi.fn(),
+  },
+}))
+
+vi.mock('@paralleldrive/cuid2', () => ({ createId: vi.fn(() => 'agent-id-1') }))
+
+// ── Mock the OpenAI SDK (the agent now talks to OpenRouter via the openai pkg) ──
+const { createMock, OpenAIMock } = vi.hoisted(() => {
+  const createMock = vi.fn()
+  // Regular function so `new OpenAI()` works as a constructor.
   // eslint-disable-next-line prefer-arrow-callback
-  const AnthropicMock = vi.fn(function (this: { messages: { create: typeof createMsgMock } }) {
-    this.messages = { create: createMsgMock }
+  const OpenAIMock = vi.fn(function (this: { chat: { completions: { create: typeof createMock } } }) {
+    this.chat = { completions: { create: createMock } }
   })
-  return { createMsgMock, AnthropicMock }
+  return { createMock, OpenAIMock }
 })
 
-vi.mock('@anthropic-ai/sdk', () => ({ default: AnthropicMock }))
+vi.mock('openai', () => ({ default: OpenAIMock }))
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function makeToolUseResponse(input: Record<string, unknown>) {
-  return {
-    content: [
-      { type: 'tool_use', id: 'call-1', name: 'extract_financial_entity', input },
-    ],
+import { AgentService, MockAgentService } from '../../src/main/services/agent'
+import { db } from '../../src/main/database'
+
+// ── Drizzle chain stub ────────────────────────────────────────────────────────
+function q(result: unknown = []) {
+  const chain: any = {}
+  for (const m of ['from', 'where', 'orderBy', 'limit', 'set', 'values', 'innerJoin', 'leftJoin']) {
+    chain[m] = vi.fn().mockReturnValue(chain)
   }
+  chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+    Promise.resolve(result).then(resolve, reject)
+  return chain
 }
 
-function makeTextResponse(text: string) {
-  return { content: [{ type: 'text', text }] }
+// ── OpenAI completion builders ────────────────────────────────────────────────
+function toolResp(input: Record<string, unknown>, name = 'extract_financial_entity') {
+  return {
+    choices: [{ message: { tool_calls: [{ id: 'call-1', type: 'function', function: { name, arguments: JSON.stringify(input) } }] } }],
+  }
+}
+function bulkToolResp(transactions: unknown[]) {
+  return toolResp({ transactions } as Record<string, unknown>, 'extract_cash_transactions')
+}
+function textResp(text: string) {
+  return { choices: [{ message: { content: text } }] }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('AgentService', () => {
+  const auth = { requireUserId: vi.fn(() => 'user-1') } as any
   let svc: AgentService
 
   beforeEach(() => {
     vi.clearAllMocks()
-    svc = new AgentService('test-api-key')
+    auth.requireUserId.mockReturnValue('user-1')
+    vi.mocked(db.select).mockReturnValue(q([]) as any)
+    vi.mocked(db.insert).mockReturnValue(q() as any)
+    vi.mocked(db.update).mockReturnValue(q() as any)
+    vi.mocked(db.delete).mockReturnValue(q() as any)
+    vi.mocked(db.execute as any).mockResolvedValue([{ total: 0 }])
+    svc = new AgentService('test-api-key', auth)
   })
 
-  it('instantiates Anthropic with the provided API key', () => {
-    expect(AnthropicMock).toHaveBeenCalledWith({ apiKey: 'test-api-key' })
+  it('instantiates the OpenAI client against OpenRouter with the provided key', () => {
+    expect(OpenAIMock).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 'test-api-key', baseURL: 'https://openrouter.ai/api/v1' }),
+    )
   })
 
-  // ── Successful flow ──────────────────────────────────────────────────────────
+  // ── process() — clarification branch ──────────────────────────────────────────
+  describe('process() — clarification', () => {
+    it('asks for the amount when an expense has none', async () => {
+      createMock.mockResolvedValueOnce(toolResp({ entityType: 'expense' })) // no amount
+      const result = await svc.process({ action: 'ADD', entityType: 'expense', userInput: 'I bought coffee' })
+      expect(result.type).toBe('clarification_needed')
+      expect((result as any).missing).toContain('amount')
+    })
+  })
+
+  // ── process() — extraction failure branch ─────────────────────────────────────
+  describe('process() — extraction failure', () => {
+    it('returns an error when the model produces no usable output', async () => {
+      createMock
+        .mockRejectedValueOnce(new Error('tools unsupported')) // tool-call path throws
+        .mockResolvedValueOnce(textResp('I cannot help with that — no JSON here.')) // fallback, no JSON
+      const result = await svc.process({ action: 'ADD', entityType: 'expense', userInput: 'gibberish' })
+      expect(result.type).toBe('error')
+      expect(result.message).toMatch(/extraction failed/i)
+    })
+  })
+
+  // ── process() — happy path ────────────────────────────────────────────────────
   describe('process() — happy path', () => {
-    it('returns success with extracted entity and advice text', async () => {
-      const entity = { entityType: 'transaction', amount: 45, merchant: 'Starbucks', currency: 'EUR' }
-      createMsgMock
-        .mockResolvedValueOnce(makeToolUseResponse(entity))   // extraction call
-        .mockResolvedValueOnce(makeTextResponse('Consider reducing coffee spending.'))  // advice call
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'I spent 45 at Starbucks' })
-
+    it('persists the entity and returns success with advice + filtered data', async () => {
+      createMock
+        .mockResolvedValueOnce(toolResp({ entityType: 'expense', amount: 45, merchant: 'Starbucks', currency: 'EUR' }))
+        .mockResolvedValueOnce(textResp('Consider reducing coffee spending.'))
+      const result = await svc.process({ action: 'ADD', entityType: 'expense', userInput: 'I spent 45 at Starbucks' })
       expect(result.type).toBe('success')
       expect(result.message).toBe('Consider reducing coffee spending.')
-      expect(result.data).toMatchObject({ entityType: 'transaction', amount: 45, merchant: 'Starbucks' })
+      expect(result.data).toMatchObject({ amount: 45, merchant: 'Starbucks', _persisted: true })
     })
 
-    it('calls Anthropic messages.create twice (extraction + advice)', async () => {
-      createMsgMock
-        .mockResolvedValueOnce(makeToolUseResponse({ entityType: 'goal', name: 'Vacation' }))
-        .mockResolvedValueOnce(makeTextResponse('Good savings habit.'))
-
-      await svc.process({ action: 'ADD', entityType: 'goal', userInput: 'Save for vacation' })
-      expect(createMsgMock).toHaveBeenCalledTimes(2)
-    })
-
-    it('uses a fallback success message when advice response has no text block', async () => {
-      createMsgMock
-        .mockResolvedValueOnce(makeToolUseResponse({ entityType: 'transaction', amount: 10, merchant: 'Shop' }))
-        .mockResolvedValueOnce({ content: [{ type: 'tool_use', id: 'x', name: 'y', input: {} }] })
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'bought something' })
-      expect(result.type).toBe('success')
-      expect(result.message).toContain('ADD recorded successfully')
+    it('calls the LLM twice (extraction + advice) on the happy path', async () => {
+      createMock
+        .mockResolvedValueOnce(toolResp({ entityType: 'income', amount: 1000, merchant: 'Salary' }))
+        .mockResolvedValueOnce(textResp('Nice — set some aside.'))
+      await svc.process({ action: 'ADD', entityType: 'income', userInput: 'got paid 1000' })
+      expect(createMock).toHaveBeenCalledTimes(2)
     })
   })
 
-  // ── Extraction failure ────────────────────────────────────────────────────────
-  describe('process() — extraction failure', () => {
-    it('returns error when extraction produces no tool_use block', async () => {
-      createMsgMock.mockResolvedValueOnce(makeTextResponse('I could not understand that.'))
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'blah' })
+  // ── processBulkCash() — empty branch ──────────────────────────────────────────
+  describe('processBulkCash()', () => {
+    it('errors when no transactions can be extracted', async () => {
+      createMock.mockResolvedValueOnce(bulkToolResp([]))
+      const result = await svc.processBulkCash({ userInput: 'nothing parseable' })
       expect(result.type).toBe('error')
-      expect(result.message).toContain('Entity extraction produced no tool call')
+      expect(result.message).toMatch(/could not find any transactions/i)
     })
 
-    it('returns error when Anthropic API throws during extraction', async () => {
-      createMsgMock.mockRejectedValueOnce(new Error('rate limit exceeded'))
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'test' })
-      expect(result.type).toBe('error')
-      expect(result.message).toContain('rate limit exceeded')
-    })
-
-    it('returns error with stringified message for non-Error throws', async () => {
-      createMsgMock.mockRejectedValueOnce('network error')
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'test' })
-      expect(result.type).toBe('error')
-      expect(result.message).toContain('network error')
+    it('persists positive-amount transactions and reports the count', async () => {
+      createMock.mockResolvedValueOnce(bulkToolResp([
+        { type: 'expense', amount: 3,  description: 'coffee' },
+        { type: 'expense', amount: 0,  description: 'free sample' }, // filtered out (amount <= 0)
+        { type: 'income',  amount: 12, description: 'refund' },
+      ]))
+      const result = await svc.processBulkCash({ userInput: 'coffee 3, refund 12' })
+      expect(result.type).toBe('success')
+      expect((result.data as any).count).toBe(2)
     })
   })
 
-  // ── Clarification needed ──────────────────────────────────────────────────────
-  describe('process() — clarification_needed', () => {
-    it('returns clarification_needed when transaction is missing amount', async () => {
-      createMsgMock.mockResolvedValueOnce(
-        makeToolUseResponse({ entityType: 'transaction', amount: null, merchant: 'Cafe' }),
-      )
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'bought coffee' })
-      expect(result.type).toBe('clarification_needed')
-      expect(result.missing).toContain('amount')
+  // ── advise() ──────────────────────────────────────────────────────────────────
+  describe('advise()', () => {
+    it('returns an error when the non-liquid asset is not found', async () => {
+      vi.mocked(db.select).mockReturnValue(q([]) as any)
+      const result = await svc.advise({ assetKind: 'non_liquid', assetId: 'missing' })
+      expect(result.type).toBe('error')
+      expect(result.message).toMatch(/asset not found/i)
+      expect(createMock).not.toHaveBeenCalled()
     })
 
-    it('returns clarification_needed when transaction is missing merchant', async () => {
-      createMsgMock.mockResolvedValueOnce(
-        makeToolUseResponse({ entityType: 'transaction', amount: 20, merchant: null }),
-      )
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'spent 20' })
-      expect(result.type).toBe('clarification_needed')
-      expect(result.missing).toContain('merchant')
-    })
-
-    it('lists all missing fields when both amount and merchant are absent', async () => {
-      createMsgMock.mockResolvedValueOnce(
-        makeToolUseResponse({ entityType: 'transaction', amount: null, merchant: null }),
-      )
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'something' })
-      expect(result.type).toBe('clarification_needed')
-      expect(result.missing).toContain('amount')
-      expect(result.missing).toContain('merchant')
-    })
-
-    it('does NOT require amount/merchant for non-transaction entity types', async () => {
-      createMsgMock
-        .mockResolvedValueOnce(makeToolUseResponse({ entityType: 'goal', amount: null, merchant: null }))
-        .mockResolvedValueOnce(makeTextResponse('Good goal.'))
-
-      const result = await svc.process({ action: 'ADD', entityType: 'goal', userInput: 'create a savings goal' })
+    it('returns advice for an existing non-liquid asset', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(q([{ name: 'Rolex', category: 'Watch', estimatedValue: 5000, purchasePrice: null, purchaseDate: null }]) as any)
+        .mockReturnValue(q([]) as any) // buildUserContext selects
+      createMock.mockResolvedValueOnce(textResp('Hold it; it is a small share of your net worth.'))
+      const result = await svc.advise({ assetKind: 'non_liquid', assetId: 'a1' })
       expect(result.type).toBe('success')
+      expect(result.message).toMatch(/hold it/i)
+      expect((result.data as any)._asset).toBe('Rolex')
     })
-  })
 
-  // ── Advice failure silently ignored ──────────────────────────────────────────
-  describe('process() — advice API failure', () => {
-    it('still returns success even when advice call throws', async () => {
-      createMsgMock
-        .mockResolvedValueOnce(makeToolUseResponse({ entityType: 'transaction', amount: 50, merchant: 'Gym' }))
-        .mockRejectedValueOnce(new Error('advice timeout'))
-
-      const result = await svc.process({ action: 'ADD', entityType: 'transaction', userInput: 'gym membership' })
-      expect(result.type).toBe('success')
-      // Falls back to default message
-      expect(result.message).toContain('ADD recorded successfully')
+    it('returns an error when the model yields empty advice', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(q([{ name: 'Gold', category: 'Metal', estimatedValue: 100, purchasePrice: null, purchaseDate: null }]) as any)
+        .mockReturnValue(q([]) as any)
+      createMock.mockResolvedValueOnce(textResp('')) // blank advice
+      const result = await svc.advise({ assetKind: 'non_liquid', assetId: 'a1' })
+      expect(result.type).toBe('error')
+      expect(result.message).toMatch(/no advice/i)
     })
   })
 })
 
-// ── MockAgentService ──────────────────────────────────────────────────────────
+// ── MockAgentService (no API key — canned responses, no LLM/DB) ────────────────
 describe('MockAgentService', () => {
-  it('always returns success with a mock message', async () => {
-    const mock = new MockAgentService()
-    const result = await mock.process({ action: 'ADD', entityType: 'transaction', userInput: 'buy coffee' })
-    expect(result.type).toBe('success')
-    expect(result.message).toContain('[Mock]')
+  const svc = new MockAgentService()
+
+  it('process() returns a canned success response echoing the action', async () => {
+    const r = await svc.process({ action: 'ADD', entityType: 'expense', userInput: 'coffee' })
+    expect(r.type).toBe('success')
+    expect(r.message).toMatch(/\[Mock\]/)
+    expect(r.data).toMatchObject({ entityType: 'expense', _persisted: false })
   })
 
-  it('echoes entityType in the response data', async () => {
-    const mock = new MockAgentService()
-    const result = await mock.process({ action: 'DELETE', entityType: 'goal', userInput: 'remove vacation goal' })
-    expect((result.data as Record<string, unknown>)?.entityType).toBe('goal')
+  it('advise() distinguishes investment vs asset wording', async () => {
+    const inv = await svc.advise({ assetKind: 'investment', assetId: 'x' })
+    expect(inv.message).toMatch(/investment/i)
+    const asset = await svc.advise({ assetKind: 'non_liquid', assetId: 'y' })
+    expect(asset.message).toMatch(/asset/i)
+  })
+
+  it('processBulkCash() returns an empty canned batch', async () => {
+    const r = await svc.processBulkCash({ userInput: 'coffee 3, lunch 12' })
+    expect(r.type).toBe('success')
+    expect((r.data as any).count).toBe(0)
   })
 })

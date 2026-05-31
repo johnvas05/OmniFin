@@ -23,7 +23,7 @@ vi.mock('@paralleldrive/cuid2', () => ({
 
 function q(result: unknown = []) {
   const chain: any = {}
-  for (const m of ['from', 'where', 'orderBy', 'limit', 'set', 'values', 'onDuplicateKeyUpdate']) {
+  for (const m of ['from', 'where', 'orderBy', 'limit', 'set', 'values', 'onDuplicateKeyUpdate', 'innerJoin', 'leftJoin']) {
     chain[m] = vi.fn().mockReturnValue(chain)
   }
   chain.then = (
@@ -44,7 +44,16 @@ const mockBankingService = {
   getTransactionById:   vi.fn(),
   sync:                 vi.fn(),
   getTotalBalance:      vi.fn(),
-} satisfies BankingService
+} as unknown as BankingService
+
+// ── Auth service stub ─────────────────────────────────────────────────────────
+// create()/list() resolve the current user via authService; everything else is
+// user-agnostic. requireUserId is fixed to a single owner for these tests.
+
+const mockAuthService = {
+  requireUserId:  vi.fn(() => 'user-1'),
+  getCurrentUser: vi.fn(async () => ({ id: 'user-1', name: 'Owner' })),
+} as any
 
 // ── Row helpers ───────────────────────────────────────────────────────────────
 
@@ -80,7 +89,9 @@ describe('DatabaseGroupService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    svc = new DatabaseGroupService(mockBankingService)
+    mockAuthService.requireUserId.mockReturnValue('user-1')
+    mockAuthService.getCurrentUser.mockResolvedValue({ id: 'user-1', name: 'Owner' })
+    svc = new DatabaseGroupService(mockBankingService, mockAuthService)
   })
 
   // ── create ──────────────────────────────────────────────────────────────────
@@ -104,10 +115,10 @@ describe('DatabaseGroupService', () => {
       expect(result.description).toBeUndefined()
     })
 
-    it('calls db.insert exactly once', async () => {
+    it('calls db.insert twice (group row + creator as first member)', async () => {
       vi.mocked(db.insert).mockReturnValue(q() as any)
       await svc.create({ name: 'Test' })
-      expect(vi.mocked(db.insert)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(db.insert)).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -149,18 +160,18 @@ describe('DatabaseGroupService', () => {
   // ── delete ───────────────────────────────────────────────────────────────────
 
   describe('delete', () => {
-    it('issues 4 deletes when the group has expenses (splits+expenses+members+group)', async () => {
+    it('issues 5 deletes when the group has expenses (invites+splits+expenses+members+group)', async () => {
       vi.mocked(db.select).mockReturnValue(q([{ id: 'exp-1' }]) as any)
       vi.mocked(db.delete).mockReturnValue(q() as any)
       await svc.delete('g1')
-      expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(4)
+      expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(5)
     })
 
-    it('issues 3 deletes when the group has no expenses (expenses+members+group)', async () => {
+    it('issues 4 deletes when the group has no expenses (invites+expenses+members+group)', async () => {
       vi.mocked(db.select).mockReturnValue(q([]) as any)
       vi.mocked(db.delete).mockReturnValue(q() as any)
       await svc.delete('g1')
-      expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(3)
+      expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(4)
     })
 
     it('resolves without error', async () => {
