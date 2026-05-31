@@ -374,9 +374,9 @@ If you pulled new migrations and they didn't apply: stop the app, `docker compos
 
 | Document | Description |
 |---|---|
-| [`HANDOFF.md`](HANDOFF.md) | Implementation guide per use case (UC1–UC12), mock→real swap instructions |
-| [`omnifin_dev_guide.md`](omnifin_dev_guide.md) | Step-by-step build guide (phases 0–6) |
-| [`technicalReference.md`](technicalReference.md) | Full architecture reference |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Implementation guide per use case (UC1–UC12), mock→real swap instructions |
+| [`docs/omnifin_dev_guide.md`](docs/omnifin_dev_guide.md) | Step-by-step build guide (phases 0–6) |
+| [`docs/technicalReference.md`](docs/technicalReference.md) | Full architecture reference |
 
 ---
 
