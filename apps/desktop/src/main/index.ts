@@ -21,6 +21,7 @@ import { DatabasePortfolioService } from './services/portfolio'
 import { DatabaseGoalsService }     from './services/goals'
 import { DatabaseAssetService }     from './services/assets'
 import { DatabaseSupportService }   from './services/support'
+import { DatabaseCashService }      from './services/cash'
 
 // ── Non-DB services ──────────────────────────────────────────────────────────
 // UC3 News        — fed by Finnhub API; MockNewsService is the offline fallback.
@@ -119,6 +120,7 @@ app.whenReady().then(async () => {
   const portfolio        = new DatabasePortfolioService(auth, brokerageApi, env.finnhubApiKey)
   const goals     = new DatabaseGoalsService(auth)
   const assets    = new DatabaseAssetService(auth)
+  const cash      = new DatabaseCashService(auth)
 
   if (is.dev) {
     console.log('[services] banking   = DB')
@@ -149,6 +151,7 @@ app.whenReady().then(async () => {
     assets,
     support:    new DatabaseSupportService(auth),
     export:     new ReportExportService(auth, banking, portfolio, assets, goals),
+    cash,
   })
 
   createWindow()

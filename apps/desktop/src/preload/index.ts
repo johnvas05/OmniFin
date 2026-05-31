@@ -109,6 +109,11 @@ const api = {
   // ── Export ────────────────────────────────────────────────────────────
   'export:generate':         ipc('export:generate'),
   'export:history':          ipc('export:history'),
+
+  // ── Cash Transactions ─────────────────────────────────────────────────
+  'cash:add':                ipc('cash:add'),
+  'cash:list':               ipc('cash:list'),
+  'cash:delete':             ipc('cash:delete'),
 }
 
 if (process.contextIsolated) {

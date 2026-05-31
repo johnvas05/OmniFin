@@ -3,6 +3,35 @@ import { createId } from '@paralleldrive/cuid2'
 import { z } from 'zod'
 import { bankAccounts } from './bank'
 
+export const cashTransactions = mysqlTable('cash_transactions', {
+  id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
+  userId:      varchar('user_id',     { length: 32 }).notNull(),
+  amount:      double('amount').notNull(),
+  description: text('description'),
+  categoryId:  varchar('category_id', { length: 32 }),
+  date:        timestamp('date',       { fsp: 3 }).notNull(),
+  createdAt:   timestamp('created_at', { fsp: 3 }).notNull().$defaultFn(() => new Date()),
+})
+
+export const CashTransactionSchema = z.object({
+  id:          z.string(),
+  userId:      z.string(),
+  amount:      z.number(),
+  description: z.string().optional(),
+  categoryId:  z.string().optional(),
+  date:        z.date(),
+})
+
+export const AddCashTransactionInput = z.object({
+  amount:      z.number(),
+  description: z.string().optional(),
+  categoryId:  z.string().optional(),
+  date:        z.date(),
+})
+
+export type CashTransaction = z.infer<typeof CashTransactionSchema>
+export type AddCashTransactionInput = z.infer<typeof AddCashTransactionInput>
+
 export const transactions = mysqlTable('transactions', {
   id:          varchar('id',          { length: 32 }).primaryKey().$defaultFn(() => createId()),
   accountId:   varchar('account_id',  { length: 32 }).notNull().references(() => bankAccounts.id),
