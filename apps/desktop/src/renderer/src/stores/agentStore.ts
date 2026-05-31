@@ -1,31 +1,75 @@
 import { create } from 'zustand'
-import type { AgentInput, AgentResponse } from '@shared/schema'
+import type { AgentResponse } from '@shared/schema'
 
-export interface ChatMessage {
+// Holds the AI-agent conversation + wizard state so it survives tab switches
+// (the Agent page unmounts on navigation). Session-scoped: resets on app close.
+
+export type AgentAction = 'ADD' | 'DELETE' | 'ADVICE'
+export type AgentStep   = 'action' | 'entity' | 'input' | 'asset' | 'processing' | 'result'
+
+export interface AgentEntityType {
+  value: string
+  label: string
+  icon:  string
+}
+
+// An existing asset the user can request advice on (investment or non-liquid).
+export interface AdvisableAsset {
+  assetKind: 'investment' | 'non_liquid'
   id:        string
-  role:      'user' | 'assistant'
-  content:   string
-  timestamp: Date
+  label:     string
+  sub:       string
+  icon:      string
+}
+
+export interface HistoryEntry {
+  role:     'user' | 'agent'
+  content:  string
+  data?:    unknown
+  type?:    AgentResponse['type']
 }
 
 interface AgentState {
-  messages:   ChatMessage[]
-  isThinking: boolean
-  lastInput:  AgentInput | null
-  lastResult: AgentResponse | null
-  addMessage:  (msg: ChatMessage) => void
-  setThinking: (thinking: boolean) => void
-  setResult:   (input: AgentInput, result: AgentResponse) => void
-  clearHistory: () => void
+  step:           AgentStep
+  action:         AgentAction | null
+  selectedEntity: AgentEntityType | null
+  selectedAsset:  AdvisableAsset | null
+  userInput:      string
+  history:        HistoryEntry[]
+  lastResponse:   AgentResponse | null
+  isProcessing:   boolean
+
+  setStep:           (step: AgentStep) => void
+  setAction:         (action: AgentAction | null) => void
+  setSelectedEntity: (e: AgentEntityType | null) => void
+  setSelectedAsset:  (a: AdvisableAsset | null) => void
+  setUserInput:      (v: string) => void
+  setHistory:        (h: HistoryEntry[] | ((prev: HistoryEntry[]) => HistoryEntry[])) => void
+  setLastResponse:   (r: AgentResponse | null) => void
+  setIsProcessing:   (v: boolean) => void
+  resetWizard:       () => void   // resets the wizard but keeps the chat history
+}
+
+const initialWizard = {
+  step:           'action' as AgentStep,
+  action:         null as AgentAction | null,
+  selectedEntity: null as AgentEntityType | null,
+  selectedAsset:  null as AdvisableAsset | null,
+  userInput:      '',
+  lastResponse:   null as AgentResponse | null,
+  isProcessing:   false,
 }
 
 export const useAgentStore = create<AgentState>((set) => ({
-  messages:   [],
-  isThinking: false,
-  lastInput:  null,
-  lastResult: null,
-  addMessage:  (msg)            => set((s) => ({ messages: [...s.messages, msg] })),
-  setThinking: (isThinking)     => set({ isThinking }),
-  setResult:   (input, result)  => set({ lastInput: input, lastResult: result }),
-  clearHistory: ()              => set({ messages: [], lastInput: null, lastResult: null }),
+  ...initialWizard,
+  history: [],
+  setStep:           (step)           => set({ step }),
+  setAction:         (action)         => set({ action }),
+  setSelectedEntity: (selectedEntity) => set({ selectedEntity }),
+  setSelectedAsset:  (selectedAsset)  => set({ selectedAsset }),
+  setUserInput:      (userInput)      => set({ userInput }),
+  setHistory:        (h)              => set((s) => ({ history: typeof h === 'function' ? h(s.history) : h })),
+  setLastResponse:   (lastResponse)   => set({ lastResponse }),
+  setIsProcessing:   (isProcessing)   => set({ isProcessing }),
+  resetWizard:       ()               => set({ ...initialWizard }),
 }))

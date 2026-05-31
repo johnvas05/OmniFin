@@ -63,6 +63,7 @@ const api = {
 
   // ── AI Agent ──────────────────────────────────────────────────────────
   'agent:process':           ipc('agent:process'),
+  'agent:advise':            ipc('agent:advise'),
 
   // ── News ──────────────────────────────────────────────────────────────
   'news:feed':               ipc('news:feed'),

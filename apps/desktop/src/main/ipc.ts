@@ -158,6 +158,7 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
 
   // ── AI Agent ──────────────────────────────────────────────────────────────
   handle('agent:process', (data) => deps.agent.process(data))
+  handle('agent:advise',  (data) => deps.agent.advise(data))
 
   // ── News ──────────────────────────────────────────────────────────────────
   handle('news:feed',            (tags)    => deps.news.getFeed(tags as string[] | undefined))
