@@ -40,6 +40,8 @@ import type {
   SupportFormInput,
   SupportTicket,
   ForecastPoint,
+  CashTransaction,
+  AddCashTransactionInput,
 } from './schema'
 
 // ── Export types (UC12) ────────────────────────────────────────────────────────
@@ -168,4 +170,9 @@ export type IpcAPI = {
   // ── Export (UC12) ──────────────────────────────────
   'export:generate': (options: ExportOptions) => Promise<ExportResult>
   'export:history':  () => Promise<ExportHistoryRecord[]>
+
+  // ── Cash Transactions ───────────────────────────────
+  'cash:add':    (input: AddCashTransactionInput) => Promise<CashTransaction>
+  'cash:list':   () => Promise<CashTransaction[]>
+  'cash:delete': (id: string) => Promise<void>
 }

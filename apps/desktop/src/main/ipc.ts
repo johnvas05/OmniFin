@@ -36,6 +36,7 @@ import type { AssetService } from './services/assets'
 import type { SupportService } from './services/support'
 import type { ExportService } from './services/export'
 import type { AuthService } from './services/auth'
+import type { CashService } from './services/cash'
 
 // Type-safe IPC handler wrapper
 function handle<K extends keyof IpcAPI>(
@@ -61,6 +62,7 @@ export interface ServiceDependencies {
   assets:     AssetService
   support:    SupportService
   export:     ExportService
+  cash:       CashService
 }
 
 export function registerAllHandlers(deps: ServiceDependencies): void {
@@ -251,4 +253,12 @@ export function registerAllHandlers(deps: ServiceDependencies): void {
   // ── Export ────────────────────────────────────────────────────────────────
   handle('export:generate', (options) => deps.export.generate(options))
   handle('export:history',  ()        => deps.export.listHistory())
+
+  // ── Cash Transactions ─────────────────────────────────────────────────────
+  handle('cash:add', (input) => {
+    const raw = input as { amount: number; description?: string; categoryId?: string; date: string | Date }
+    return deps.cash.add({ ...raw, date: new Date(raw.date) })
+  })
+  handle('cash:list',   ()   => deps.cash.list())
+  handle('cash:delete', (id) => deps.cash.delete(id as string))
 }
